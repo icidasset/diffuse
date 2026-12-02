@@ -88,6 +88,15 @@ const SENSITIVE_FIELDS = {
 };
 
 /**
+ * How many decrypted field values to keep in memory.
+ *
+ * One entry per record and sealed field: editors replace an entry rather than
+ * adding another, so this only bounds libraries that delete and recreate
+ * records over a long session.
+ */
+const FIELD_CACHE_MAX = 50_000;
+
+/**
  * The newest version in a state.
  *
  * Used to detect a persisted state that is older than the applied log: a stale
@@ -248,6 +257,16 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
   /** @type {Map<string, import("../incremental-loro/log.js").ManifestState>} */
   #manifests = new Map();
+
+  // FIELD CACHE
+
+  /** Decrypted values by (`collection`, record id, field), with their ciphertext. */
+  /** @type {Map<string, { sealed: string; plaintext: string }>} */
+  #fields = new Map();
+
+  /** The key the cache was filled with; a different key invalidates it. */
+  /** @type {CryptoKey | undefined} */
+  #fieldsKey;
 
   /** @type {ReturnType<typeof openHintChannel> | undefined} */
   #channel;
@@ -805,6 +824,8 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     this.#pendingSnapshots.clear();
     this.#persisted.clear();
     this.#manifests.clear();
+    this.#fields.clear();
+    this.#fieldsKey = undefined;
     this.#clock.reset();
     this.#ready.value = new Set();
     this.#loaded.value = false;
@@ -884,13 +905,63 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   }
 
   /**
+   * The current field key, clearing the decrypted-value cache when it changes.
+   *
+   * @returns {CryptoKey | undefined}
+   */
+  #syncFieldsKey() {
+    const key = fieldKey();
+
+    if (key !== this.#fieldsKey) {
+      this.#fields.clear();
+      this.#fieldsKey = key;
+    }
+
+    return key;
+  }
+
+  /** @param {string} name @param {string} id @param {string} field */
+  #fieldEntry(name, id, field) {
+    // Length prefixes keep the key unambiguous even if an id contains a
+    // separator-like character.
+    return `${name.length}:${name}${id.length}:${id}${field}`;
+  }
+
+  /**
+   * @param {string} entry
+   * @param {string} sealed
+   * @returns {string | undefined}
+   */
+  #cachedField(entry, sealed) {
+    const cached = this.#fields.get(entry);
+
+    return cached?.sealed === sealed ? cached.plaintext : undefined;
+  }
+
+  /**
+   * @param {string} entry
+   * @param {string} sealed
+   * @param {string} plaintext
+   */
+  #rememberField(entry, sealed, plaintext) {
+    this.#fields.set(entry, { sealed, plaintext });
+
+    while (this.#fields.size > FIELD_CACHE_MAX) {
+      const oldest = this.#fields.keys().next().value;
+      if (oldest === undefined) break;
+
+      this.#fields.delete(oldest);
+    }
+  }
+
+  /**
    * Decrypt the sealed records into the collection the UI reads.
    *
    * @param {string} name
    */
   async #refreshView(name) {
     const state = this.#states.get(name) ?? emptyState();
-    const key = fieldKey();
+    const key = this.#syncFieldsKey();
     const fields = SENSITIVE_FIELDS[name] ?? [];
     /** @type {any[]} */
     const items = [];
@@ -902,6 +973,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       const enc = source && typeof source === "object"
         ? /** @type {Record<string, string>} */ ({ ...source })
         : undefined;
+      const id = String(record.id);
       let locked = false;
 
       if (enc) {
@@ -914,12 +986,23 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
             continue;
           }
 
-          try {
-            record[field] = await openField(value, {
-              key,
-              context: fieldContext(name, String(record.id), field),
-            });
+          const entry = this.#fieldEntry(name, id, field);
+          const cached = this.#cachedField(entry, value);
+
+          if (cached !== undefined) {
+            record[field] = cached;
             delete enc[field];
+            continue;
+          }
+
+          try {
+            const plaintext = await openField(value, {
+              key,
+              context: fieldContext(name, id, field),
+            });
+            record[field] = plaintext;
+            delete enc[field];
+            this.#rememberField(entry, value, plaintext);
           } catch (err) {
             locked = true;
             console.warn(`Could not decrypt '${field}' on '${name}':`, err);
@@ -960,19 +1043,38 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     const fields = SENSITIVE_FIELDS[name] ?? [];
     /** @type {Record<string, string>} */
     const enc = { ...(previous?.$enc ?? {}), ...(record.$enc ?? {}) };
+    const id = String(item.id);
 
     delete record.$enc;
 
     for (const field of fields) {
       const value = record[field];
       const prior = enc[field];
+      const entry = this.#fieldEntry(name, id, field);
 
       if (typeof value === "string") {
-        enc[field] = await sealField(value, {
-          key,
-          context: fieldContext(name, String(item.id), field),
-          previous: prior,
-        });
+        const context = fieldContext(name, id, field);
+
+        if (typeof prior === "string") {
+          const cached = this.#cachedField(entry, prior);
+
+          if (cached === value) {
+            // The plaintext is unchanged, so the ciphertext stays valid.
+            enc[field] = prior;
+            delete record[field];
+            continue;
+          }
+
+          enc[field] = cached === undefined
+            // Not cached: let the cipher compare and reuse the previous
+            // ciphertext.
+            ? await sealField(value, { key, context, previous: prior })
+            : await sealField(value, { key, context });
+        } else {
+          enc[field] = await sealField(value, { key, context });
+        }
+
+        this.#rememberField(entry, enc[field], value);
         delete record[field];
       } else if (typeof prior === "string") {
         // Locked (no key when it was edited) or not in the incoming record:
@@ -1113,7 +1215,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     if (!this.ready()) await this.#refreshConnected();
 
     return await this.#serialize(async () => {
-      const key = fieldKey();
+      const key = this.#syncFieldsKey();
       const device = this.#deviceId;
 
       if (!this.ready() || !key || !device) {

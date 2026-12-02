@@ -223,6 +223,31 @@ function trackIds() {
     : undefined;
 }
 
+/**
+ * Runs inside a page: save the current collection unchanged and count field
+ * decryptions. A warm field cache must make this zero.
+ */
+async function saveUnchangedAndCountDecrypts() {
+  const collection = globalThis.__el.tracks.collection();
+  const items = collection.state === "loaded" ? collection.data : [];
+
+  const original = crypto.subtle.decrypt.bind(crypto.subtle);
+  let count = 0;
+
+  crypto.subtle.decrypt = (...args) => {
+    count++;
+    return original(...args);
+  };
+
+  try {
+    await globalThis.__el.tracks.save(items);
+  } finally {
+    crypto.subtle.decrypt = original;
+  }
+
+  return count;
+}
+
 /** Runs inside a page: writes made since the last reset. */
 function operationCounts() {
   return {
@@ -303,6 +328,9 @@ describe("components/output/raw/firkin/encrypted/record-sync", () => {
         return before === after;
       });
 
+      // Sealing the same plaintext again must not decrypt the stored value.
+      expect(await pageA.evaluate(saveUnchangedAndCountDecrypts)).toBe(0);
+
       // The log stores the patch in the clear: only the field is sealed. Read
       // the manifest the device published and decode its inline entry.
       const registryKey = [...registry.keys()].find((key) =>
@@ -349,6 +377,10 @@ describe("components/output/raw/firkin/encrypted/record-sync", () => {
         console.log("RECORD_SYNC_REGISTRY", [...registry.keys()]);
       }
       expect(readOnB).toEqual(["t1"]);
+
+      // The cache was filled while decrypting the pulled collection, so a
+      // no-op save on this device is also free.
+      expect(await pageB.evaluate(saveUnchangedAndCountDecrypts)).toBe(0);
 
       await settle(2_000);
       await pageB.evaluate(resetOperations);
