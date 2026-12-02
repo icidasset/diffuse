@@ -24,6 +24,8 @@ import {
   names as sharedNames,
 } from "~/common/firkin/listings.js";
 import { outputKey } from "~/common/firkin/output-key.js";
+import { isWorkerScope } from "~/common/worker.js";
+import { RpcChannel } from "~/common/worker/rpc-channel.js";
 
 import {
   BULK_SAVE_THRESHOLD,
@@ -44,6 +46,7 @@ import {
 import { decryptLog, encryptEntry, frameEntries } from "./crypto.js";
 import {
   applyIncremental,
+  applyLargeChange,
   applyLog,
   changeDocument,
   changeDocumentBatched,
@@ -182,9 +185,29 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   static NAME = "diffuse/output/raw/firkin/encrypted/incremental-loro";
   static WORKER_URL =
     "components/output/raw/firkin/encrypted/incremental-loro/worker.js";
+  static SHARED_WORKER_URL =
+    "components/output/raw/firkin/encrypted/incremental-loro/shared-worker.js";
 
   /** @type {import("~/common/worker.d.ts").ProxiedActions<BulkActions> | undefined} */
   #bulkWorker;
+
+  // SHARED WORKER
+
+  /** Whether this element drives the SharedWorker engine instead of a local one. */
+  #workerMode = signal(false);
+
+  /** @type {RpcChannel<any, any> | undefined} */
+  #workerChannel;
+
+  /** @type {Promise<void> | undefined} Resolves once `open` is served. */
+  #workerOpening;
+
+  /** @type {Map<string, any[]>} */
+  #workerViews = new Map();
+
+  #workerLoaded = signal(new Set());
+  #workerStatus = signal(false);
+  #workerListening = false;
 
   /**
    * Optional grouping rule for tracks, supplied by the composition layer.
@@ -330,18 +353,21 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     // report an empty library, and the configurator mirrors whatever a selected
     // output reports into the local store — so an unusable output must not
     // claim to be ready, or it would wipe that mirror.
-    this.ready = computed(() =>
-      this.#loaded.value &&
-      this.#connected.value &&
-      this.#isOnline.value &&
-      outputKey() !== undefined
-    );
+    this.ready = computed(() => {
+      if (this.#workerMode.value) return this.#workerStatus.value;
+
+      return this.#loaded.value &&
+        this.#connected.value &&
+        this.#isOnline.value &&
+        outputKey() !== undefined;
+    });
 
     // The session and the output encryption key are stored asynchronously, and
     // sign-in can happen after this element connected (the connect facet adds
     // the option first). Re-check when the key appears, or `ready` stays false
     // until an unrelated online event and the configurator falls back.
     this.effect(() => {
+      if (this.#workerMode.value) return;
       if (outputKey() === undefined) return;
 
       void this.#refreshConnected();
@@ -350,6 +376,8 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     // Pull once the output is usable (signed in, key present, online). Retries
     // whenever that flips back to true after a failure.
     this.effect(() => {
+      if (this.#workerMode.value) return;
+
       if (!this.ready()) {
         // Nothing can be read yet. Don't leave the UI spinning if that never
         // changes (no session, no encryption key).
@@ -378,6 +406,13 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     return {
       collection: computed(() => {
         this.#versions.get(name)?.get();
+
+        if (this.#workerMode.value) {
+          if (!this.#workerLoaded.value.has(name)) return { state: "loading" };
+
+          return { state: "loaded", data: this.#workerViews.get(name) ?? [] };
+        }
+
         if (!this.#ready.value.has(name)) return { state: "loading" };
 
         return {
@@ -385,18 +420,48 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
           data: this.#records(name),
         };
       }),
-      reload: () => {
-        const run = this.#isBundled(name)
-          ? this.#pullBundled(name)
-          : this.#pullCollection(name);
-
-        return run.catch((err) => {
-          this.#remoteFailure(err, `Could not reload the '${name}' document:`);
-          throw err;
-        });
-      },
-      save: (/** @type {any[]} */ items) => this.#save(name, items),
+      reload: () =>
+        this.#workerMode.value
+          ? this.#workerReload(name)
+          : this.#reloadLocal(name),
+      save: (
+        /** @type {any[]} */ items,
+        /** @type {any[]} [groups] */ groups,
+      ) =>
+        this.#workerMode.value
+          ? this.#workerSave(name, items, groups ?? this.#groups(name, items))
+          : this.#save(name, items, groups),
     };
+  }
+
+  /** @param {string} name */
+  #reloadLocal(name) {
+    const run = this.#isBundled(name)
+      ? this.#pullBundled(name)
+      : this.#pullCollection(name);
+
+    return run.catch((err) => {
+      this.#remoteFailure(err, `Could not reload the '${name}' document:`);
+      throw err;
+    });
+  }
+
+  /**
+   * Bundle keys for a save, computed on the page where the composition layer's
+   * selector lives. Only tracks have a custom selector; the other bundled
+   * collection groups by a record field inside the worker.
+   *
+   * @param {string} name
+   * @param {any[]} items
+   * @returns {any[] | undefined}
+   */
+  #groups(name, items) {
+    if (name !== "tracks" || !this.#isBundled(name)) return undefined;
+
+    const selector = this.tracksBy;
+    if (typeof selector !== "function") return undefined;
+
+    return items.map((item) => selector(item));
   }
 
   // BUNDLED COLLECTIONS
@@ -472,6 +537,16 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     document.addEventListener("visibilitychange", this.#visibilityChange);
     globalThis.addEventListener("pageshow", this.#pageShow);
 
+    if (
+      this.hasAttribute("shared") &&
+      this.hasAttribute("group") &&
+      typeof SharedWorker !== "undefined"
+    ) {
+      this.#workerMode.value = true;
+      void this.#connectWorker();
+      return;
+    }
+
     void this.#initialise();
     void this.#refreshConnected();
   }
@@ -484,6 +559,17 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     document.removeEventListener("visibilitychange", this.#visibilityChange);
     globalThis.removeEventListener("pageshow", this.#pageShow);
 
+    if (this.#workerMode.value) {
+      void this.#workerCall("close");
+
+      // `close` unregisters the port; a re-mounted element has to `open`
+      // again (on the same port) to receive broadcasts.
+      this.#workerOpening = undefined;
+
+      super.disconnectedCallback();
+      return;
+    }
+
     this.#flushPushes();
     this.#closeChannel();
 
@@ -492,11 +578,23 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
 
   #offline = () => {
     this.#isOnline.set(false);
+
+    if (this.#workerMode.value) {
+      void this.#workerCall("online", false);
+      return;
+    }
+
     this.#closeChannel();
   };
 
   #online = () => {
     this.#isOnline.set(true);
+
+    if (this.#workerMode.value) {
+      void this.#workerCall("online", true);
+      return;
+    }
+
     void this.#refreshConnected();
   };
 
@@ -507,9 +605,19 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
    */
   #visibilityChange = () => {
     if (document.visibilityState !== "visible") {
+      if (this.#workerMode.value) {
+        void this.#workerCall("hidden");
+        return;
+      }
+
       // Don't leave a coalesced push waiting on a timer the browser may never
       // run once the page is in the background.
       this.#flushPushes();
+      return;
+    }
+
+    if (this.#workerMode.value) {
+      void this.#workerCall("visible");
       return;
     }
 
@@ -517,11 +625,23 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   };
 
   /** The page is going away: send anything still coalescing. */
-  #pageHide = () => this.#flushPushes();
+  #pageHide = () => {
+    if (this.#workerMode.value) {
+      void this.#workerCall("hidden");
+      return;
+    }
+
+    this.#flushPushes();
+  };
 
   /** A page restored from the back/forward cache skipped its normal load. */
   #pageShow = (/** @type {PageTransitionEvent} */ event) => {
     if (!event.persisted) return;
+
+    if (this.#workerMode.value) {
+      void this.#workerCall("visible");
+      return;
+    }
 
     this.#catchUp(true);
   };
@@ -553,6 +673,8 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   }
 
   #refreshConnected() {
+    if (this.#workerMode.value) return;
+
     // A call can arrive while a check is in flight (the key and the session
     // land separately). Queue one more pass instead of dropping it: the
     // in-flight check may have started before the session was stored.
@@ -575,7 +697,11 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       // The check may have concluded that nothing is usable. The ready effect
       // won't re-run if no signal changed, so settle this state explicitly
       // (after the grace period) instead of leaving the UI loading forever.
-      if (this.isConnected && !this.ready()) this.#scheduleSettle();
+      if (
+        !this.#workerMode.value && this.isConnected && !this.ready()
+      ) {
+        this.#scheduleSettle();
+      }
     });
 
     return this.#refreshing;
@@ -584,8 +710,11 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   async #checkConnected() {
     try {
       await this.#initialise();
+      if (this.#workerMode.value) return;
 
       const client = await getSessionClient({ cache: blockCache });
+      if (this.#workerMode.value) return;
+
       if (!client) {
         this.#accountKey = undefined;
         this.#invalidateListings();
@@ -599,6 +728,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
 
       if (this.#accountKey !== sessionScope(client.session)) {
         await this.#loadAccount();
+        if (this.#workerMode.value) return;
       }
 
       const nextKey = listingKey(
@@ -939,13 +1069,14 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   /**
    * @param {string} name
    * @param {any[]} items
+   * @param {any[]} [groups]
    */
-  async #save(name, items) {
+  async #save(name, items, groups) {
     await this.#initialise();
 
     if (!this.#isBundled(name)) return this.#saveDoc(name, items);
 
-    return this.#saveBundled(name, items);
+    return this.#saveBundled(name, items, groups);
   }
 
   /** @param {string} name */
@@ -958,15 +1089,26 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   /**
    * Save a bundled collection as one document per bundle plus a manifest.
    *
+   * `groups` carries the page-computed bundle keys when the composition layer's
+   * selector can't run in the worker. The worker still supplies the field-based
+   * selector for playlists and the URI-scheme fallback for tracks.
+   *
    * @param {string} name
    * @param {any[]} items
+   * @param {any[]} [groups]
    */
-  async #saveBundled(name, items) {
+  async #saveBundled(name, items, groups) {
     const selector = this.#selectorFor(name);
-    if (!selector) return this.#saveDoc(name, items);
+    if (!selector && !groups) return this.#saveDoc(name, items);
+
+    const keyed = groups
+      ? new Map(items.map((item, index) => [item, groups[index]]))
+      : undefined;
 
     /** @type {BundleSelector<any>} */
-    const by = (item) => selector(item) ?? UNKEYED;
+    const by = (item) => /** @type {any} */ (
+      keyed?.get(item) ?? selector?.(item) ?? UNKEYED
+    );
     const bundles = bundle(items, { by, id: bundleId });
 
     const manifestName = this.#manifestName(name);
@@ -1117,15 +1259,28 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
    *   heads?: string[];
    * }>}
    */
-  async #applyLargeChange(current, items, schema, pushHeads, snapshot, versioned) {
-    const result = await this.#bulkProxy().applyLargeChange({
+  async #applyLargeChange(
+    current,
+    items,
+    schema,
+    pushHeads,
+    snapshot,
+    versioned,
+  ) {
+    const args = {
       bytes: encodeDocument(current),
       items,
       schema,
       versioned,
       pushHeads,
       snapshot,
-    });
+    };
+
+    // In a hosted worker there is no main thread to protect and no reason to
+    // instantiate the wasm module a second time in a nested worker.
+    const result = isWorkerScope()
+      ? await applyLargeChange(args)
+      : await this.#bulkProxy().applyLargeChange(args);
 
     if (!result.changed) return { doc: current, changed: false };
 
@@ -2331,6 +2486,132 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     await this.#recordFloors(name, accepted);
 
     return entries;
+  }
+
+  // SHARED WORKER
+
+  /** Which engine this element is currently driving. */
+  get mode() {
+    return this.#workerMode.value ? "shared-worker" : "local";
+  }
+
+  #connectWorker() {
+    this.#workerOpening ??= this.#openWorker();
+
+    return this.#workerOpening;
+  }
+
+  async #openWorker() {
+    try {
+      const WORKER_URL =
+        /** @type {any} */ (this.constructor).SHARED_WORKER_URL;
+      const url = import.meta.resolve("./" + WORKER_URL);
+      const worker = new SharedWorker(url, {
+        name: this.identifier,
+        type: "module",
+      });
+      const port = worker.port;
+
+      port.start();
+      this.#workerChannel ??= new RpcChannel(port);
+
+      if (!this.#workerListening) {
+        port.addEventListener(
+          "message",
+          /** @type {EventListener} */ (this.#workerMessage),
+        );
+        this.#workerListening = true;
+      }
+
+      await this.#workerChannel.callMethod("open", [{
+        namespace: this.#namespace,
+        keep: this.keep,
+        attributes: this.hasAttribute("bundled") ? { bundled: true } : {},
+      }]);
+    } catch (err) {
+      console.warn(
+        "Could not start the Loro output shared worker; using the local engine:",
+        err,
+      );
+
+      this.#workerChannel?.destroy();
+      this.#workerChannel = undefined;
+      this.#workerListening = false;
+      this.#workerMode.value = false;
+
+      void this.#initialise();
+      void this.#refreshConnected();
+    }
+  }
+
+  #workerMessage = (/** @type {MessageEvent} */ event) => {
+    const message = event.data;
+    if (!message || message.ns !== "loro-output") return;
+
+    if (message.type === "items") {
+      const name = String(message.collection);
+      if (!COLLECTIONS.includes(/** @type {any} */ (name))) return;
+
+      this.#workerViews.set(
+        name,
+        Array.isArray(message.items) ? message.items : [],
+      );
+      this.#workerLoaded.value = new Set([...this.#workerLoaded.value, name]);
+      this.#bump(name);
+      return;
+    }
+
+    if (message.type === "status") {
+      this.#workerStatus.value = Boolean(message.ready);
+    }
+  };
+
+  /**
+   * @param {string} name
+   * @param {any[]} items
+   * @param {any[]} [groups]
+   */
+  async #workerSave(name, items, groups) {
+    await this.#workerOpening;
+
+    // `open` can fail and fall back to the local engine; hand the save over
+    // rather than rejecting work that is about to be writable.
+    if (!this.#workerMode.value) return await this.#save(name, items, groups);
+
+    const channel = this.#workerChannel;
+    if (!channel) throw new Error("The Loro output is not connected");
+
+    await channel.callMethod("save", [name, items, groups]);
+
+    // The worker applied the document; mirror it so readers of this element see
+    // the save without waiting for the broadcast.
+    this.#workerViews.set(name, items.map((item) => ({ ...item })));
+    this.#workerLoaded.value = new Set([...this.#workerLoaded.value, name]);
+    this.#bump(name);
+  }
+
+  /** @param {string} name */
+  async #workerReload(name) {
+    await this.#workerOpening;
+
+    if (!this.#workerMode.value) return await this.#reloadLocal(name);
+
+    const channel = this.#workerChannel;
+    if (!channel) throw new Error("The Loro output is not connected");
+
+    return await channel.callMethod("reload", [name]);
+  }
+
+  /**
+   * @param {string} method
+   * @param {...any} args
+   */
+  async #workerCall(method, ...args) {
+    try {
+      await this.#workerChannel?.callMethod(method, args);
+    } catch (err) {
+      console.warn(`Loro output worker call '${method}' failed:`, err);
+    }
   }
 }
 

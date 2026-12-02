@@ -26,6 +26,19 @@ export { getTransferables } from "@okikio/transferables";
 // that property as `undefined` rather than `null`, causing the check to fail.
 
 /**
+ * Whether the current global is a worker scope (dedicated or shared).
+ *
+ * Checked by constructor name so this module does not need the webworker TS
+ * lib, and so it stays true under the output worker's DOM shim.
+ */
+export function isWorkerScope() {
+  const name = /** @type {any} */ (globalThis)?.constructor?.name;
+
+  return name === "DedicatedWorkerGlobalScope" ||
+    name === "SharedWorkerGlobalScope";
+}
+
+/**
  * Detects whether we're running inside a dedicated worker's global scope.
  * Uses the constructor name rather than the `DedicatedWorkerGlobalScope`
  * global, so this module doesn't need the `webworker` TS lib (JSR disallows

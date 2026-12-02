@@ -234,6 +234,7 @@
     "./components/output/raw/firkin/encrypted/incremental-loro/log.js": "./src/components/output/raw/firkin/encrypted/incremental-loro/log.js",
     "./components/output/raw/firkin/encrypted/incremental-loro/verify.js": "./src/components/output/raw/firkin/encrypted/incremental-loro/verify.js",
     "./components/output/raw/firkin/encrypted/incremental-loro/worker.js": "./src/components/output/raw/firkin/encrypted/incremental-loro/worker.js",
+    "./components/output/raw/firkin/encrypted/incremental-loro/shared-worker.js": "./src/components/output/raw/firkin/encrypted/incremental-loro/shared-worker.js",
     "./components/supplement/atproto-publish/common.js": "./src/components/supplement/atproto-publish/common.js",
     "./components/supplement/atproto-publish/element.js": "./src/components/supplement/atproto-publish/element.js",
     "./components/supplement/last.fm/element.js": "./src/components/supplement/last.fm/element.js",

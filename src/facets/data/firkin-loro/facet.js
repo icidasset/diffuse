@@ -79,6 +79,7 @@ function optionElement(method) {
   const element = document.createElement("dob-firkin-loro");
 
   element.setAttribute("group", foundation.GROUP);
+  element.setAttribute("shared", "");
   element.setAttribute("id", optionId(method));
   element.setAttribute("namespace", method.id);
   if (method.keep !== undefined) {

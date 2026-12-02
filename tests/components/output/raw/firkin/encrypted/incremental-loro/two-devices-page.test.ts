@@ -194,6 +194,11 @@ async function setupDashboard(args: {
   const option = await until(() => document.getElementById("do-output__dc-output__firkin-loro"));
   if (!option) return { fatal: "no firkin option" };
 
+  // This page shims WebCrypto Ed25519 for the test browser; the worker has its
+  // own realm and cannot see the shim. Exercise the local engine here; the
+  // shared-worker transport has its own test.
+  option.removeAttribute("shared");
+
   await output.select("do-output__dc-output__firkin-loro");
 
   const selected = await until(() =>
