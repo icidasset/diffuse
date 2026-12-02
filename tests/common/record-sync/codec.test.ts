@@ -12,11 +12,12 @@ import {
   encodePatch,
   encodeState,
   hasState,
+  patchVersions,
   snapshotPatch,
   stateItems,
 } from "~/components/output/raw/firkin/encrypted/record-sync/codec.js";
 
-const version = (at, device = "aa") => ({ at, device });
+const version = (at, device = "aa", n = 0) => ({ at, n, device });
 
 describe("components/output/raw/firkin/encrypted/record-sync codec", () => {
   it("applies LWW puts and deletes regardless of arrival order", () => {
@@ -163,6 +164,7 @@ describe("components/output/raw/firkin/encrypted/record-sync codec", () => {
     expect(first).toEqual({
       v: 1,
       at: "2026-01-01T00:00:00.000Z",
+      n: 0,
       device: "aa",
       put: { t1: { id: "t1", title: "A" } },
       order: ["t1"],
@@ -197,6 +199,7 @@ describe("components/output/raw/firkin/encrypted/record-sync codec", () => {
     expect(removed).toEqual({
       v: 1,
       at: "2026-01-03T00:00:00.000Z",
+      n: 0,
       device: "aa",
       del: ["t1"],
       order: [],
@@ -236,8 +239,79 @@ describe("components/output/raw/firkin/encrypted/record-sync codec", () => {
     expect(snapshot.snapshot.records.t1).toEqual({
       record: { id: "t1" },
       at: "2026-01-02T00:00:00.000Z",
+      n: 0,
       device: "bb",
     });
     expect(snapshot.snapshot.order).toEqual(state.order);
+  });
+
+  it("orders same-millisecond versions by the HLC counter", () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const first = { v: 1, at, n: 0, device: "zz", put: { t1: { id: "t1" } } };
+    const second = { v: 1, at, n: 1, device: "aa", put: { t1: { id: "t1" } } };
+
+    const forward = emptyState();
+    applyPatch(forward, first);
+    applyPatch(forward, second);
+
+    const backward = emptyState();
+    applyPatch(backward, second);
+    applyPatch(backward, first);
+
+    expect(forward.records.t1).toEqual({
+      record: { id: "t1" },
+      at,
+      n: 1,
+      device: "aa",
+    });
+    expect(backward.records.t1).toEqual(forward.records.t1);
+  });
+
+  it("treats a legacy version without a counter as counter zero", () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const state = emptyState();
+
+    applyPatch(state, {
+      v: 1,
+      at,
+      device: "zz",
+      put: { t1: { id: "t1", title: "Legacy" } },
+    });
+
+    expect(state.records.t1).toEqual({
+      record: { id: "t1", title: "Legacy" },
+      at,
+      n: 0,
+      device: "zz",
+    });
+
+    // A higher counter beats a lower device id at the same millisecond.
+    applyPatch(state, {
+      v: 1,
+      at,
+      n: 1,
+      device: "aa",
+      put: { t1: { id: "t1", title: "New" } },
+    });
+
+    expect(state.records.t1.record.title).toBe("New");
+  });
+
+  it("lists every version a patch carries", () => {
+    const at = "2026-01-02T00:00:00.000Z";
+    const state = emptyState();
+    const delta = deltaPatch(
+      state,
+      { t1: { id: "t1" } },
+      ["t1"],
+      version(at),
+    );
+
+    expect(patchVersions(delta)).toEqual([version(at)]);
+
+    applyPatch(state, delta);
+
+    const snapshot = snapshotPatch(state, version(at, "aa", 1));
+    expect(patchVersions(snapshot)).toEqual([version(at), version(at)]);
   });
 });

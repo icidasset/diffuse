@@ -22,6 +22,7 @@ import {
   names as sharedNames,
 } from "~/common/firkin/listings.js";
 import { fieldKey } from "~/common/firkin/output-key.js";
+import { createClock, isClockState } from "~/common/record-sync/clock.js";
 import {
   fieldContext,
   openField,
@@ -50,6 +51,7 @@ import {
 import { verifySignature } from "../incremental-loro/verify.js";
 import {
   applyPatch,
+  compareVersions,
   decodePatch,
   decodeState,
   deltaPatch,
@@ -57,6 +59,7 @@ import {
   encodePatch,
   encodeState,
   hasState,
+  patchVersions,
   snapshotPatch,
   stateItems,
 } from "./codec.js";
@@ -85,31 +88,62 @@ const SENSITIVE_FIELDS = {
 };
 
 /**
- * The newest version timestamp in a state.
+ * The newest version in a state.
  *
  * Used to detect a persisted state that is older than the applied log: a stale
  * tab can write state without winning the monotonic applied-record race, and a
  * reload must then replay the log instead of trusting the signature.
  *
  * @param {State} state
+ * @returns {{ at: string; n: number }}
  */
 function stateVersion(state) {
-  let version = 0;
+  /** @type {{ at: string; n: number }} */
+  let version = { at: "", n: 0 };
 
-  for (const record of Object.values(state.records)) {
-    const at = Date.parse(record.at);
-    if (Number.isFinite(at) && at > version) version = at;
+  for (
+    const entry of [
+      ...Object.values(state.records),
+      ...Object.values(state.tombstones),
+      state.order,
+    ]
+  ) {
+    const candidate = {
+      at: typeof entry?.at === "string" ? entry.at : "",
+      n: Number.isInteger(entry?.n) && entry.n >= 0 ? entry.n : 0,
+    };
+
+    if (compareVersions(candidate, version) > 0) version = candidate;
   }
-
-  for (const tombstone of Object.values(state.tombstones)) {
-    const at = Date.parse(tombstone.at);
-    if (Number.isFinite(at) && at > version) version = at;
-  }
-
-  const order = Date.parse(state.order.at);
-  if (Number.isFinite(order) && order > version) version = order;
 
   return version;
+}
+
+/**
+ * Normalise the `stateAt` stored in an applied record. Older records kept a
+ * bare timestamp; a version object is the current shape.
+ *
+ * @param {unknown} value
+ * @returns {{ at: string; n: number } | undefined}
+ */
+function normalizeStateAt(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value > 0
+      ? { at: new Date(value).toISOString(), n: 0 }
+      : { at: "", n: 0 };
+  }
+
+  if (typeof value !== "object" || value === null) return undefined;
+
+  const version = /** @type {{ at?: unknown; n?: unknown }} */ (value);
+  if (typeof version.at !== "string") return undefined;
+
+  return {
+    at: version.at,
+    n: Number.isInteger(version.n) && /** @type {number} */ (version.n) >= 0
+      ? /** @type {number} */ (version.n)
+      : 0,
+  };
 }
 
 /** The client's block cache, shared with the log's inline entries. */
@@ -177,7 +211,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   /** @type {Map<string, { pushes: number }>} */
   #cursors = new Map();
 
-  /** @type {Map<string, { packs: string; signature?: string; at?: number; stateAt?: number }>} */
+  /** @type {Map<string, { packs: string; signature?: string; at?: number; stateAt?: { at: string; n: number } }>} */
   #applied = new Map();
 
   /**
@@ -259,8 +293,8 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   #workerStatus = signal(false);
   #workerListening = false;
 
-  /** Last version timestamp issued by this device. */
-  #lastAt = 0;
+  /** The hybrid logical clock backing every version this engine writes. */
+  #clock = createClock();
 
   /** @type {Promise<void> | undefined} */
   #refreshing;
@@ -723,9 +757,15 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         this.#accountKey = scope;
 
         if (scope) {
+          await this.#loadClock();
+
           await Promise.all(
             COLLECTIONS.map((name) => this.#loadCollection(name)),
           );
+
+          // `#loadCollection` observes every stored version; persist the
+          // resulting clock so the next write stays causally after them.
+          await this.#persistClock();
         }
       } finally {
         this.#loaded.value = true;
@@ -765,7 +805,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     this.#pendingSnapshots.clear();
     this.#persisted.clear();
     this.#manifests.clear();
-    this.#lastAt = 0;
+    this.#clock.reset();
     this.#ready.value = new Set();
     this.#loaded.value = false;
 
@@ -806,14 +846,15 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       // rather than sending a snapshot of an empty state over the remote.
       if (stored instanceof Uint8Array) {
         if (applied && typeof applied === "object") {
-          const appliedStateAt = typeof applied.stateAt === "number"
-            ? applied.stateAt
-            : undefined;
+          const appliedStateAt = normalizeStateAt(applied.stateAt);
 
           // A stale tab can persist an older state without winning the
           // monotonic applied-record race. Don't let the applied signature
           // claim more than the state has; the pull will replay the log.
-          if (appliedStateAt !== undefined && stateAt < appliedStateAt) {
+          if (
+            appliedStateAt !== undefined &&
+            compareVersions(stateAt, appliedStateAt) < 0
+          ) {
             await IDB.del(this.#appliedKey(name)).catch(() => {});
           } else {
             this.#applied.set(name, {
@@ -1013,14 +1054,14 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     }
   }
 
-  /** @param {string} name; @param {{ packs: string; signature?: string; at?: number; stateAt?: number }} applied */
+  /** @param {string} name; @param {{ packs: string; signature?: string; at?: number; stateAt?: { at: string; n: number } }} applied */
   async #setApplied(name, applied) {
     const state = this.#states.get(name) ?? emptyState();
 
-    /** @type {{ packs: string; signature?: string; at: number; stateAt: number }} */
+    /** @type {{ packs: string; signature?: string; at: number; stateAt: { at: string; n: number } }} */
     const record = {
       ...applied,
-      at: Math.max(applied.at ?? 0, this.#lastAt),
+      at: Math.max(applied.at ?? 0, this.#clock.millis),
       stateAt: stateVersion(state),
     };
 
@@ -1047,14 +1088,14 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
    * the write race, and the log must be replayed.
    *
    * @param {string} name
-   * @param {{ stateAt?: number }} applied
+   * @param {{ stateAt?: { at: string; n: number } }} applied
    */
   #appliedTrustworthy(name, applied) {
     const state = this.#states.get(name);
     if (!state) return false;
     if (applied.stateAt === undefined) return true;
 
-    return stateVersion(state) >= applied.stateAt;
+    return compareVersions(stateVersion(state), applied.stateAt) >= 0;
   }
 
   // WRITING
@@ -1096,10 +1137,14 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       }
 
       const order = items.map((item) => String(item.id));
-      const patch = deltaPatch(state, sealed, order, {
-        at: this.#nextAt(),
-        device,
-      });
+      const patch = deltaPatch(
+        state,
+        sealed,
+        order,
+        this.#version(device),
+      );
+
+      await this.#persistClock();
 
       if (!patch) {
         this.#views.set(name, items.map((item) => ({ ...item })));
@@ -1120,10 +1165,30 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     });
   }
 
-  #nextAt() {
-    this.#lastAt = Math.max(Date.now(), this.#lastAt + 1);
+  /**
+   * A fresh version for a local write, and remember it so the clock survives a
+   * reload even if the write races a crash.
+   *
+   * @param {string} device
+   */
+  #version(device) {
+    const tick = this.#clock.send();
 
-    return new Date(this.#lastAt).toISOString();
+    return {
+      at: new Date(tick.millis).toISOString(),
+      n: tick.n,
+      device,
+    };
+  }
+
+  /**
+   * Observe every version in a patch, so the next local write is causally after
+   * everything this replica has seen.
+   *
+   * @param {Patch} patch
+   */
+  #observePatch(patch) {
+    for (const version of patchVersions(patch)) this.#clock.receive(version);
   }
 
   /** @param {State} state */
@@ -1135,8 +1200,42 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         state.order,
       ]
     ) {
-      const at = Date.parse(entry.at);
-      if (Number.isFinite(at)) this.#lastAt = Math.max(this.#lastAt, at);
+      this.#clock.receive(entry);
+    }
+  }
+
+  #clockKey() {
+    return `${this.#keyPrefix()}/clock`;
+  }
+
+  /** Load the persisted clock for the current account and namespace. */
+  async #loadClock() {
+    let stored;
+
+    try {
+      stored = await IDB.get(this.#clockKey());
+    } catch {
+      stored = undefined;
+    }
+
+    this.#clock.reset(stored);
+  }
+
+  async #persistClock() {
+    try {
+      const stored = await writeIfNewer(
+        this.#clockKey(),
+        this.#clock.state,
+        (next, current) =>
+          !isClockState(current) ||
+          next.millis > current.millis ||
+          (next.millis === current.millis && next.n >= current.n),
+      );
+
+      // Another tab may have advanced the clock between our read and write.
+      this.#clock.merge(stored);
+    } catch (err) {
+      console.warn("Could not persist the Record Sync clock:", err);
     }
   }
 
@@ -1233,9 +1332,12 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       return;
     }
 
-    const version = { at: this.#nextAt(), device };
-    const patch = snapshot ? snapshotPatch(state, version) : pending;
+    const patch = snapshot
+      ? snapshotPatch(state, this.#version(device))
+      : pending;
     if (!patch) return;
+
+    if (snapshot) await this.#persistClock();
 
     const bytes = encodePatch(patch);
     const auth = this.#auth(client.session);
@@ -1426,11 +1528,11 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     let changed = false;
 
     for (const patch of log.patches) {
-      const at = Date.parse(patch.at);
-      if (Number.isFinite(at)) this.#lastAt = Math.max(this.#lastAt, at);
-
+      this.#observePatch(patch);
       changed = applyPatch(state, patch) || changed;
     }
+
+    await this.#persistClock();
 
     if (changed) {
       await this.#refreshView(name);
@@ -1525,11 +1627,11 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       let changed = false;
 
       for (const patch of patches) {
-        const at = Date.parse(patch.at);
-        if (Number.isFinite(at)) this.#lastAt = Math.max(this.#lastAt, at);
-
+        this.#observePatch(patch);
         changed = applyPatch(state, patch) || changed;
       }
+
+      await this.#persistClock();
 
       if (changed) {
         await this.#refreshView(name);

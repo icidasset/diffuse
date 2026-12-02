@@ -8,13 +8,17 @@ import * as DagCBOR from "@ipld/dag-cbor";
  * for the batch; snapshots carry per-entry versions so they merge by LWW like
  * any other patch.
  *
- * Versions are `(at, device)`: an RFC 3339 millisecond timestamp and the
- * writer's public key. Comparing them is lexicographic, so clock skew only
- * decides the winner between writes that actually raced.
+ * Versions are `(at, n, device)`: the physical component of a hybrid logical
+ * clock, its logical counter, and the writer's public key. Comparing them is
+ * lexicographic. The counter makes versions unique within a millisecond and
+ * the clock keeps a local write ordered after every version this replica has
+ * seen, so clock skew only decides the winner between writes that actually
+ * raced.
  *
- * @typedef {{ at: string; device: string }} Version
- * @typedef {{ record: any; at: string; device: string }} VersionedRecord
- * @typedef {{ value: string[]; at: string; device: string }} VersionedOrder
+ * @typedef {{ at: string; n: number; device: string }} Version
+ * @typedef {{ at: string; n?: number; device?: string }} VersionTime
+ * @typedef {{ record: any; at: string; n: number; device: string }} VersionedRecord
+ * @typedef {{ value: string[]; at: string; n: number; device: string }} VersionedOrder
  *
  * @typedef {Object} State
  * @property {1} v
@@ -25,6 +29,7 @@ import * as DagCBOR from "@ipld/dag-cbor";
  * @typedef {Object} DeltaPatch
  * @property {1} v
  * @property {string} at
+ * @property {number} [n]
  * @property {string} device
  * @property {Record<string, any>} [put]
  * @property {string[]} [del]
@@ -33,6 +38,7 @@ import * as DagCBOR from "@ipld/dag-cbor";
  * @typedef {Object} SnapshotPatch
  * @property {1} v
  * @property {string} at
+ * @property {number} [n]
  * @property {string} device
  * @property {{ records: Record<string, VersionedRecord>; tombstones: Record<string, Version>; order: VersionedOrder }} snapshot
  *
@@ -45,19 +51,47 @@ export function emptyState() {
     v: 1,
     records: {},
     tombstones: {},
-    order: { value: [], at: "", device: "" },
+    order: { value: [], at: "", n: 0, device: "" },
   };
 }
 
 /**
- * @param {Version} a
- * @param {Version} b
+ * @param {VersionTime} a
+ * @param {VersionTime} b
  */
 export function compareVersions(a, b) {
   if (a.at !== b.at) return a.at < b.at ? -1 : 1;
-  if (a.device !== b.device) return a.device < b.device ? -1 : 1;
+
+  const an = typeof a.n === "number" && Number.isInteger(a.n) && a.n >= 0
+    ? a.n
+    : 0;
+  const bn = typeof b.n === "number" && Number.isInteger(b.n) && b.n >= 0
+    ? b.n
+    : 0;
+
+  if (an !== bn) return an < bn ? -1 : 1;
+
+  const ad = a.device ?? "";
+  const bd = b.device ?? "";
+
+  if (ad !== bd) return ad < bd ? -1 : 1;
 
   return 0;
+}
+
+/**
+ * A version with the physical timestamp defaulted and the counter normalised,
+ * so states written before the HLC counter keep merging.
+ *
+ * @param {any} value
+ * @returns {Version}
+ */
+function normalizeVersion(value) {
+  return {
+    at: typeof value?.at === "string" ? value.at : "",
+    n: Number.isInteger(value?.n) && value.n >= 0 ? value.n : 0,
+    device: typeof value?.device === "string" ? value.device : "",
+  };
 }
 
 /** @param {any} value */
@@ -101,13 +135,27 @@ export function decodeState(bytes) {
 
   const state = emptyState();
 
-  if (isObject(value.records)) state.records = value.records;
-  if (isObject(value.tombstones)) state.tombstones = value.tombstones;
+  if (isObject(value.records)) {
+    for (const [id, entry] of Object.entries(value.records)) {
+      if (isObject(entry)) {
+        state.records[id] = {
+          ...normalizeVersion(entry),
+          record: entry.record,
+        };
+      }
+    }
+  }
+
+  if (isObject(value.tombstones)) {
+    for (const [id, entry] of Object.entries(value.tombstones)) {
+      if (isObject(entry)) state.tombstones[id] = normalizeVersion(entry);
+    }
+  }
+
   if (isObject(value.order) && Array.isArray(value.order.value)) {
     state.order = {
+      ...normalizeVersion(value.order),
       value: value.order.value.map(String),
-      at: typeof value.order.at === "string" ? value.order.at : "",
-      device: typeof value.order.device === "string" ? value.order.device : "",
     };
   }
 
@@ -131,6 +179,27 @@ export function decodePatch(bytes) {
   }
   if (typeof value.at !== "string" || typeof value.device !== "string") {
     throw new TypeError("Record Sync patch has no version");
+  }
+
+  value.n = Number.isInteger(value.n) && value.n >= 0 ? value.n : 0;
+
+  if (isObject(value.snapshot)) {
+    for (const entries of [value.snapshot.records, value.snapshot.tombstones]) {
+      if (!isObject(entries)) continue;
+
+      for (const [id, entry] of Object.entries(entries)) {
+        if (isObject(entry)) entries[id] = normalizeVersion(entry);
+      }
+    }
+
+    if (isObject(value.snapshot.order)) {
+      value.snapshot.order = {
+        ...normalizeVersion(value.snapshot.order),
+        value: Array.isArray(value.snapshot.order.value)
+          ? value.snapshot.order.value.map(String)
+          : [],
+      };
+    }
   }
 
   return value;
@@ -167,7 +236,11 @@ export function applyPatch(state, patch) {
     });
   }
 
-  const version = { at: patch.at, device: patch.device };
+  const version = normalizeVersion({
+    at: patch.at,
+    n: patch.n,
+    device: patch.device,
+  });
   let changed = false;
 
   for (const [id, record] of Object.entries(value.put ?? {})) {
@@ -211,8 +284,7 @@ function applySnapshot(state, snapshot) {
 
     state.records[id] = {
       record: entry.record,
-      at: entry.at,
-      device: entry.device,
+      ...normalizeVersion(entry),
     };
     delete state.tombstones[id];
     changed = true;
@@ -223,20 +295,58 @@ function applySnapshot(state, snapshot) {
     if (!isNewer(state, id, entry)) continue;
 
     delete state.records[id];
-    state.tombstones[id] = { at: entry.at, device: entry.device };
+    state.tombstones[id] = normalizeVersion(entry);
     changed = true;
   }
 
   if (snapshot.order && compareVersions(snapshot.order, state.order) > 0) {
     state.order = {
+      ...normalizeVersion(snapshot.order),
       value: snapshot.order.value.map(String),
-      at: snapshot.order.at,
-      device: snapshot.order.device,
     };
     changed = true;
   }
 
   return changed;
+}
+
+/**
+ * Every version a patch carries, so a clock can observe them before the patch
+ * is applied. A delta has one; a snapshot has one per entry.
+ *
+ * @param {Patch} patch
+ * @returns {Version[]}
+ */
+export function patchVersions(patch) {
+  /** @type {any} */
+  const value = patch;
+
+  if (!isObject(value.snapshot)) {
+    return [normalizeVersion({
+      at: patch.at,
+      n: patch.n,
+      device: patch.device,
+    })];
+  }
+
+  /** @type {Version[]} */
+  const versions = [];
+
+  for (const entries of [value.snapshot.records, value.snapshot.tombstones]) {
+    if (!isObject(entries)) continue;
+
+    for (const entry of Object.values(entries)) {
+      if (isObject(entry) && typeof entry.at === "string") {
+        versions.push(normalizeVersion(entry));
+      }
+    }
+  }
+
+  if (isObject(value.snapshot.order)) {
+    versions.push(normalizeVersion(value.snapshot.order));
+  }
+
+  return versions;
 }
 
 /** @param {any} a @param {any} b */
@@ -286,7 +396,12 @@ export function deltaPatch(state, sealed, order, version) {
   }
 
   /** @type {DeltaPatch} */
-  const patch = { v: 1, at: version.at, device: version.device };
+  const patch = {
+    v: 1,
+    at: version.at,
+    n: version.n,
+    device: version.device,
+  };
   if (Object.keys(put).length > 0) patch.put = put;
   if (del.length > 0) patch.del = del;
   if (orderChanged) patch.order = order;
@@ -306,6 +421,7 @@ export function snapshotPatch(state, version) {
   return {
     v: 1,
     at: version.at,
+    n: version.n,
     device: version.device,
     snapshot: {
       records: state.records,

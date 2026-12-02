@@ -73,6 +73,7 @@ One patch is one coalesced batch of changes in one collection:
 {
   "v": 1,
   "at": "2026-11-23T10:00:00.000Z",
+  "n": 0,
   "device": "67efbfac56ec055dbff362d1d77f85e415a4377558571a8cb65025e98e79631d",
   "put": { "t1": {/* record */} },
   "del": ["t2"],
@@ -80,14 +81,39 @@ One patch is one coalesced batch of changes in one collection:
 }
 ```
 
-- `at` is UTC milliseconds (RFC 3339). `device` is the writer's public key hex
-  (or a DID key). The pair is the patch's **version**. Implementations with
-  unreliable clocks SHOULD use a hybrid logical clock in `at`; `device` breaks
-  ties.
+- `at` and `n` are the physical and logical components of a **hybrid logical
+  clock (HLC)**, and `device` is the writer's public key hex (or a DID key).
+  Together `(at, n, device)` are the patch's **version**. `n` is optional for
+  readers and defaults to `0`, so versions written before the counter existed
+  still order correctly.
+- Local event:
+
+  ```
+  millis' = max(now, millis)
+  n'      = millis' == millis ? n + 1 : 0
+  ```
+
+  So ticks within one millisecond, and a wall clock that moves backwards, stay
+  ordered without inflating the physical time.
+- On receiving a version `(pt, pn)`:
+
+  ```
+  millis' = max(millis, pt)
+  if millis' == millis == pt: n' = max(n, pn) + 1
+  else if millis' == millis:  n' = n + 1
+  else:                       n' = pn + 1
+  ```
+
+  This is what keeps a local edit causally after every version it has seen, even
+  when the local clock is behind.
+- Order versions lexicographically by `(at, n, device)`. Only versions that
+  actually raced can have the same `at` and `n`; `device` then breaks the tie. A
+  device whose clock is far in the future still wins until real time catches up;
+  HLC bounds ordinary skew, it does not make clocks trustworthy.
 - Each `put[id]` and each `del` id takes the patch version.
 - Apply a `put` iff its version is newer than the record's stored version
   **and** newer than its tombstone. Apply a `del` by storing a tombstone
-  `{ at, device }` if it is newer. A newer `put` may resurrect a tombstone.
+  `{ at, n, device }` if it is newer. A newer `put` may resurrect a tombstone.
 - `order` is LWW as a whole, versioned by the patch. (Fractional per-record
   positions are out of scope for v1.)
 - Applying the same patch twice is a no-op; applying patches in any order
@@ -101,12 +127,16 @@ One patch is one coalesced batch of changes in one collection:
 {
   "v": 1,
   "at": "…",
+  "n": 0,
   "device": "…",
   "records": { "t1": {/* record */} },
-  "tombstones": { "t2": { "at": "…", "device": "…" } },
+  "tombstones": { "t2": { "at": "…", "n": 0, "device": "…" } },
   "order": ["t1", "t3"]
 }
 ```
+
+A snapshot carries the same HLC versions per record, tombstone and order entry
+as a patch would; its own `at`/`n`/`device` are informational.
 
 A snapshot is full state plus live tombstones. Once it is durable, all entries
 before it may be dropped. Tombstones may be dropped once every known device has
