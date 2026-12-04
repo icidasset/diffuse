@@ -1067,9 +1067,10 @@ processBtn?.addEventListener("click", async () => {
   // placeholders), so this is incremental. When not syncing, only local
   // files are processed: the file manager manages no cloud source then.
   const scheme = syncScheme.value;
+  const sourceUri = scheme ? enabledSourceUri(scheme) : null;
   await processOrchestrator.process([
     `${SCHEME_EPHEMERAL_CACHE}://`,
-    ...(scheme ? [`${scheme}://`] : []),
+    ...(sourceUri ? [sourcePrefix(sourceUri)] : []),
   ]);
 });
 
@@ -1149,6 +1150,70 @@ function enabledSourceUri(scheme) {
     (s) => !sourcesOrchestrator.isDisabled(s.uri),
   );
   return sources.length > 0 ? sources[0].uri : null;
+}
+
+/**
+ * Strips a source URI's query string, leaving the prefix shared by the source
+ * and all of its tracks. Used when a URI prefix is needed (e.g. the process
+ * orchestrator matches tracks by prefix).
+ *
+ * @param {string} uri
+ * @returns {string}
+ */
+function sourcePrefix(uri) {
+  const query = uri.indexOf("?");
+  return query === -1 ? uri : uri.slice(0, query);
+}
+
+/**
+ * A source's identity: its scheme + authority + query string. Track URIs put
+ * their path before the query, so this is what stays equal between a source
+ * and its tracks. It also keeps sources apart that differ only in the query
+ * (e.g. two S3 buckets on the same host, or two Dropbox directories in the
+ * same account) — unlike a plain URI prefix.
+ *
+ * @param {string} uri
+ * @returns {string}
+ */
+function sourceIdentity(uri) {
+  const schemeEnd = uri.indexOf("://");
+  if (schemeEnd < 0) return uri;
+
+  const authorityStart = schemeEnd + 3;
+  const slash = uri.indexOf("/", authorityStart);
+  const query = uri.indexOf("?", authorityStart);
+
+  const authorityEnd = Math.min(
+    ...[slash, query, uri.length].filter((index) => index >= 0),
+  );
+
+  return `${uri.slice(0, authorityEnd)}?${
+    query >= 0 ? uri.slice(query + 1) : ""
+  }`;
+}
+
+/**
+ * Re-lists a single source and merges the result with the untouched tracks
+ * from every other source.
+ *
+ * `inputConfigurator.list` re-lists every source found in the tracks it is
+ * given (regardless of whether those sources are disabled), so passing the
+ * whole library refreshes everything. Scoping the input to the source's own
+ * tracks keeps the refresh limited to the source that was just written to.
+ *
+ * @param {string} sourceUri
+ * @param {Track[]} tracks
+ * @returns {Promise<Track[]>}
+ */
+async function listSource(sourceUri, tracks) {
+  const identity = sourceIdentity(sourceUri);
+  const scoped = tracks.filter((t) => sourceIdentity(t.uri) === identity);
+  const others = tracks.filter((t) => sourceIdentity(t.uri) !== identity);
+
+  if (scoped.length === 0) return tracks;
+
+  const listed = await inputConfigurator.list(scoped);
+  return [...others, ...listed];
 }
 
 /**
@@ -1299,11 +1364,12 @@ async function uploadTracks(sourceUri) {
     }
     namesVersion.value++;
 
-    // List tracks from all input sources so the newly uploaded files appear.
-    // We call `list` directly (instead of relying on the process-tracks
-    // orchestrator) for reliability — the orchestrator may not be fully
-    // initialised yet when this runs.
-    const listed = await inputConfigurator.list(detachedTracks);
+    // List the source we just uploaded to so the new files appear. Scoped to
+    // this source: re-listing the whole library would touch every source
+    // (including disabled ones). We call `list` directly (instead of relying
+    // on the process-tracks orchestrator) for reliability — the orchestrator
+    // may not be fully initialised yet when this runs.
+    const listed = await listSource(sourceUri, detachedTracks);
     await outputOrchestrator.tracks.save(listed);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to upload tracks";
@@ -1551,11 +1617,12 @@ async function resumeUpload(scheme, refreshToken) {
       namesVersion.value++;
     }
 
-    // List tracks from all input sources so the newly uploaded files appear.
-    // We call `list` directly (instead of relying on the process-tracks
-    // orchestrator) for reliability — the orchestrator may not be fully
-    // initialised yet when this runs.
-    const listed = await inputConfigurator.list(detachedTracks);
+    // List the source we just uploaded to so the new files appear. Scoped to
+    // this source: re-listing the whole library would touch every source
+    // (including disabled ones). We call `list` directly (instead of relying
+    // on the process-tracks orchestrator) for reliability — the orchestrator
+    // may not be fully initialised yet when this runs.
+    const listed = await listSource(uri, detachedTracks);
     await outputOrchestrator.tracks.save(listed);
 
     // Retry a pending delete if one was stored (e.g. the user tried to delete
@@ -1577,8 +1644,8 @@ async function resumeUpload(scheme, refreshToken) {
         // leaves a placeholder behind (keeping the source available for
         // future uploads) instead of dropping the source entirely. Pass the
         // pre-delete tracks so their accounts are still known to the input
-        // component.
-        const afterDelete = await inputConfigurator.list(listed);
+        // component, and scope the re-list to the affected source only.
+        const afterDelete = await listSource(uri, listed);
         await outputOrchestrator.tracks.save(afterDelete);
       }
     }

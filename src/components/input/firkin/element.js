@@ -78,8 +78,10 @@ class FirkinInput extends DiffuseElement {
 
     // The account source is only meaningful when this is the account library
     // (or there is nothing else to show). Generic CID sources stand alone.
+    // The account library is written to by the File Manager, so label it after
+    // the interface that manages it (it still sits under the "firkin" scheme).
     if (hasAccount || sources.length === 0) {
-      sources.unshift({ label: "Firkin", uri: SOURCE_URI });
+      sources.unshift({ label: "File manager", uri: SOURCE_URI });
     }
 
     return sources;

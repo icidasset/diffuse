@@ -3,6 +3,7 @@ import { html, render as litRender } from "lit-html";
 import * as Output from "~/common/output.js";
 import foundation from "~/common/foundation.js";
 import { effect, signal } from "~/common/signal.js";
+import { SCHEME as SCHEME_FIRKIN } from "~/common/firkin/files.js";
 
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
 import { SCHEME as SCHEME_EPHEMERAL_CACHE } from "~/components/input/ephemeral-cache/constants.js";
@@ -16,6 +17,7 @@ import { SCHEME as SCHEME_S3 } from "~/components/input/s3/constants.js";
 const SCHEME_NAMES = {
   [SCHEME_DROPBOX]: "Dropbox",
   [SCHEME_EPHEMERAL_CACHE]: "Browser storage",
+  [SCHEME_FIRKIN]: "Firkin",
   [SCHEME_HTTPS]: "HTTPS",
   [SCHEME_ICECAST]: "Icecast",
   [SCHEME_LOCAL]: "Local directories & files",

@@ -111,7 +111,7 @@ describe("components/input/firkin", () => {
       scheme: "firkin",
       expectedScheme: "firkin",
       sourceUri: "firkin://me",
-      sources: [{ label: "Firkin", uri: "firkin://me" }],
+      sources: [{ label: "File manager", uri: "firkin://me" }],
     });
   });
 
