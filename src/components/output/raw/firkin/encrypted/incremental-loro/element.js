@@ -205,7 +205,6 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   /** @type {Map<string, any[]>} */
   #workerViews = new Map();
 
-  #workerLoaded = signal(new Set());
   #workerStatus = signal(false);
   #workerListening = false;
 
@@ -251,9 +250,12 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
    * `loading`, so the UI shows its loading state instead of flashing an empty
    * list while the first read is still in flight.
    *
-   * @type {import("~/common/signal.d.ts").Signal<Set<string>>}
+   * Plain state, not a signal: each collection is bumped individually so one
+   * collection's update never invalidates the others' computeds.
+   *
+   * @type {Set<string>}
    */
-  #ready = signal(new Set());
+  #ready = new Set();
 
   // DOCUMENTS
 
@@ -408,12 +410,12 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
         this.#versions.get(name)?.get();
 
         if (this.#workerMode.value) {
-          if (!this.#workerLoaded.value.has(name)) return { state: "loading" };
+          if (!this.#workerViews.has(name)) return { state: "loading" };
 
           return { state: "loaded", data: this.#workerViews.get(name) ?? [] };
         }
 
-        if (!this.#ready.value.has(name)) return { state: "loading" };
+        if (!this.#ready.has(name)) return { state: "loading" };
 
         return {
           state: "loaded",
@@ -719,7 +721,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
         this.#accountKey = undefined;
         this.#invalidateListings();
         this.#listingKey = undefined;
-        this.#ready.value = new Set();
+        this.#ready.clear();
         this.#bumpAll();
         this.#connected.value = false;
         this.#closeChannel();
@@ -989,7 +991,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
    */
   async #loadAccount() {
     this.#loaded.value = false;
-    this.#ready.value = new Set();
+    this.#ready.clear();
     this.#bumpAll();
     this.#closeChannel();
 
@@ -1012,7 +1014,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     this.#preparedPushes.clear();
     this.#floorCache.clear();
     this.#actorPromises.clear();
-    this.#ready.value = new Set();
+    this.#ready.clear();
     this.#loaded.value = false;
 
     for (const timer of this.#pushTimers.values()) clearTimeout(timer);
@@ -1411,11 +1413,10 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     const base = name.split("#", 1)[0];
     const target = this.#versions.has(base) ? base : name;
 
-    if (this.#ready.value.has(target)) return;
+    if (this.#ready.has(target)) return;
 
-    const next = new Set(this.#ready.value);
-    next.add(target);
-    this.#ready.value = next;
+    this.#ready.add(target);
+    this.#bump(target);
   }
 
   /** @param {string} name */
@@ -2556,7 +2557,6 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
         name,
         Array.isArray(message.items) ? message.items : [],
       );
-      this.#workerLoaded.value = new Set([...this.#workerLoaded.value, name]);
       this.#bump(name);
       return;
     }
@@ -2586,7 +2586,6 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
     // The worker applied the document; mirror it so readers of this element see
     // the save without waiting for the broadcast.
     this.#workerViews.set(name, items.map((item) => ({ ...item })));
-    this.#workerLoaded.value = new Set([...this.#workerLoaded.value, name]);
     this.#bump(name);
   }
 

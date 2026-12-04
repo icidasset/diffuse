@@ -205,8 +205,10 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   /** @type {Map<string, ReturnType<typeof signal<number>>>} */
   #versions = new Map(COLLECTIONS.map((name) => [name, signal(0)]));
 
-  /** @type {ReturnType<typeof signal<Set<string>>>} */
-  #ready = signal(new Set());
+  /** Collections with a completed read. Plain state, not a signal: each
+   *  collection is bumped individually so one collection's update never
+   *  invalidates the others' computeds. @type {Set<string>} */
+  #ready = new Set();
 
   // LOCAL STATE
 
@@ -308,7 +310,6 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   /** @type {Map<string, any[]>} */
   #workerViews = new Map();
 
-  #workerLoaded = signal(new Set());
   #workerStatus = signal(false);
   #workerListening = false;
 
@@ -378,12 +379,12 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         this.#versions.get(name)?.get();
 
         if (this.#workerMode.value) {
-          if (!this.#workerLoaded.value.has(name)) return { state: "loading" };
+          if (!this.#workerViews.has(name)) return { state: "loading" };
 
           return { state: "loaded", data: this.#workerViews.get(name) ?? [] };
         }
 
-        if (!this.#ready.value.has(name)) return { state: "loading" };
+        if (!this.#ready.has(name)) return { state: "loading" };
 
         return { state: "loaded", data: this.#views.get(name) ?? [] };
       }),
@@ -573,7 +574,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         this.#accountKey = undefined;
         this.#invalidateListings();
         this.#listingKey = undefined;
-        this.#ready.value = new Set();
+        this.#ready.clear();
         this.#bumpAll();
         this.#connected.value = false;
         this.#closeChannel();
@@ -804,7 +805,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
    */
   async #loadAccount() {
     this.#loaded.value = false;
-    this.#ready.value = new Set();
+    this.#ready.clear();
     this.#bumpAll();
     this.#closeChannel();
 
@@ -827,7 +828,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     this.#fields.clear();
     this.#fieldsKey = undefined;
     this.#clock.reset();
-    this.#ready.value = new Set();
+    this.#ready.clear();
     this.#loaded.value = false;
 
     for (const timer of this.#pushTimers.values()) clearTimeout(timer);
@@ -1914,7 +1915,6 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         name,
         Array.isArray(message.items) ? message.items : [],
       );
-      this.#workerLoaded.value = new Set([...this.#workerLoaded.value, name]);
       this.#bump(name);
       return;
     }
@@ -1943,7 +1943,6 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
     // The worker applied the patch; mirror it so readers of this element see
     // the save without waiting for the broadcast.
     this.#workerViews.set(name, items.map((item) => ({ ...item })));
-    this.#workerLoaded.value = new Set([...this.#workerLoaded.value, name]);
     this.#bump(name);
   }
 
@@ -1997,11 +1996,10 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
   /** @param {string} name */
   #markReady(name) {
-    if (this.#ready.value.has(name)) return;
+    if (this.#ready.has(name)) return;
 
-    const next = new Set(this.#ready.value);
-    next.add(name);
-    this.#ready.value = next;
+    this.#ready.add(name);
+    this.#bump(name);
   }
 
   #scheduleSettle() {

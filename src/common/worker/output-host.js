@@ -107,23 +107,31 @@ export function hostOutput({ ns, localName, collections, loadClass }) {
     element.isConnected = true;
     applyOptions(element, next);
 
-    effect(() => {
-      if (!element) return;
+    // One effect per collection. A single effect that reads all collections
+    // re-runs when *any* of them changes and then re-broadcasts every collection
+    // — sending structured clones of unchanged items (e.g. facets) that make
+    // consumers treat them as new objects. Saving tracks would therefore make
+    // the facets collection look updated, causing facet UIs to re-resolve their
+    // tiles. Tracking each collection separately keeps broadcasts scoped to the
+    // collection that actually changed.
+    for (const name of collections) {
+      effect(() => {
+        if (!element) return;
 
-      const ready = element.ready();
-
-      for (const name of collections) {
         const collection = element[name].collection();
-        if (collection.state !== "loaded") continue;
+        if (collection.state !== "loaded") return;
 
         broadcast({
           type: "items",
           collection: name,
           items: collection.data,
         });
-      }
+      });
+    }
 
-      broadcast({ type: "status", ready });
+    effect(() => {
+      if (!element) return;
+      broadcast({ type: "status", ready: element.ready() });
     });
 
     element.connectedCallback();
