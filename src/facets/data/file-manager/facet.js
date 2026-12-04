@@ -523,7 +523,7 @@ const CONNECT_CONFIGS = {
     build: () => FIRKIN_SOURCE_URI,
 
     caption:
-      "Uploaded files are stored as Firkin blobs and listed from your Firkin account registry.",
+      "Uses the Firkin account you're signed in to. Uploaded files are stored as Firkin blobs and listed from its registry.",
 
     unavailable: html`
       Not connected to a Firkin instance. Sign in on the
@@ -633,6 +633,11 @@ function openConnectSourceDialog(config) {
     disabled: sourcesOrchestrator.isDisabled(source.uri),
   }));
 
+  const hasFields = config.fields.length > 0;
+  // With no fields and an existing source there is nothing new to connect; the
+  // Connect button would just re-add the same source.
+  const canConnectNew = hasFields || existing.length === 0;
+
   connectSourceExistingEl.hidden = existing.length === 0;
   litRender(
     existing.length === 0 ? nothing : html`
@@ -665,14 +670,14 @@ function openConnectSourceDialog(config) {
           `
         )}
       </ul>
-      <p style="margin-top: var(--space-md);">
-        Or connect a new one:
-      </p>
+      ${hasFields
+        ? html`<p style="margin-top: var(--space-md);">
+            Or connect a new one:
+          </p>`
+        : null}
     `,
     connectSourceExistingEl,
   );
-
-  const hasFields = config.fields.length > 0;
 
   connectSourceFieldsEl.hidden = !hasFields;
   litRender(
@@ -694,6 +699,9 @@ function openConnectSourceDialog(config) {
       : nothing,
     connectSourceFieldsEl,
   );
+
+  if (connectSourceCaptionEl) connectSourceCaptionEl.hidden = !canConnectNew;
+  if (connectSourceSubmitBtn) connectSourceSubmitBtn.hidden = !canConnectNew;
 
   connectSourceForm.reset();
   setConnectSourceError(null);

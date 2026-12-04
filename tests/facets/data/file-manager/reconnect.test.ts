@@ -182,6 +182,72 @@ function remoteNames() {
     .map((name) => name.textContent ?? "");
 }
 
+/** Add a Firkin account placeholder so the sources overview knows the source. */
+async function seedFirkinSource() {
+  const { default: foundation } = await import("~/common/foundation.js");
+  const Output = await import("~/common/output.js");
+  const output = await foundation.orchestrator.output();
+  const tracks = await Output.data(output.tracks);
+  const now = new Date().toISOString();
+
+  await output.tracks.save([
+    ...tracks.filter((track) => track.uri !== "firkin://me"),
+    {
+      $type: "sh.diffuse.output.track",
+      id: "firkin-source",
+      createdAt: now,
+      updatedAt: now,
+      kind: "placeholder",
+      uri: "firkin://me",
+    },
+  ]);
+}
+
+/** Whether the sources orchestrator has picked up the Firkin placeholder. */
+async function hasFirkinSource() {
+  const { default: foundation } = await import("~/common/foundation.js");
+  const sources = await foundation.orchestrator.sources();
+  return (sources.sources().firkin ?? []).length > 0;
+}
+
+/** Open the Firkin dialog and report how it offers destinations. */
+async function inspectFirkinDialog() {
+  const wait = async (fn, ms = 20_000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const value = fn();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return fn();
+  };
+
+  const menu = await wait(() => document.querySelector("#upload-menu"));
+  menu.showPopover?.();
+  document.querySelector("#upload-btn").click();
+  await wait(() => document.querySelector("#upload-menu button"));
+
+  const firkin = [...document.querySelectorAll("#upload-menu button")].find(
+    (button) => button.textContent.includes("Firkin"),
+  );
+  firkin.click();
+
+  await wait(() => document.querySelector("#connect-source-dialog")?.open);
+  const option = await wait(() =>
+    document.querySelector(".connect-source-option")
+  );
+
+  return {
+    source: option.querySelector(".file-item__name")?.textContent ?? "",
+    offersNewSource: (document.querySelector("#connect-source-existing")
+      ?.textContent ?? "").includes("Or connect a new one"),
+    captionHidden:
+      document.querySelector("#connect-source-caption")?.hidden ?? false,
+    submitHidden:
+      document.querySelector("#connect-source-submit-btn")?.hidden ?? false,
+  };
+}
+
 describe("facets/data/file-manager", () => {
   it("lists a source on reconnect", async () => {
     const server = startFakeWebdav();
@@ -322,6 +388,35 @@ describe("facets/data/file-manager", () => {
       await page.close();
       await a.http.shutdown();
       await b.http.shutdown();
+    }
+  });
+
+  it("does not offer a new-source form when Firkin already has one", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await until(async () => {
+        try {
+          return await page.evaluate(() =>
+            Boolean(document.querySelector("#upload-btn"))
+          );
+        } catch {
+          return false;
+        }
+      });
+
+      await page.evaluate(seedFirkinSource);
+      await until(() => page.evaluate(hasFirkinSource));
+
+      const dialog = await page.evaluate(inspectFirkinDialog);
+
+      expect(dialog.source).toBe("Firkin");
+      expect(dialog.offersNewSource).toBe(false);
+      expect(dialog.captionHidden).toBe(true);
+      expect(dialog.submitHidden).toBe(true);
+    } finally {
+      await page.close();
     }
   });
 });
