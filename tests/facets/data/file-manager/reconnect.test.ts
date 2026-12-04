@@ -1,0 +1,327 @@
+// @ts-nocheck -- page driving and the fake WebDAV server are untyped
+
+import { describe, it } from "@std/testing/bdd";
+import { expect } from "@std/expect";
+
+import { launch } from "@astral/astral";
+
+const FILE_MANAGER_URL =
+  "http://localhost:3000/l/?path=facets%2Fdata%2Ffile-manager%2Findex.tile";
+
+const NAVIGATE = { waitUntil: "load" };
+
+/**
+ * A tiny WebDAV server with a mutable set of audio files under one directory.
+ * Enough for the file manager's connect consult and the input's recursive
+ * PROPFIND listing.
+ */
+function startFakeWebdav(initialFiles = ["first.mp3", "second.flac"]) {
+  /** @type {Set<string>} */
+  const files = new Set(initialFiles);
+  const dir = "/music";
+  let propfinds = 0;
+
+  const cors = (response) => {
+    response.headers.set("Access-Control-Allow-Origin", "*");
+    response.headers.set("Access-Control-Allow-Headers", "*");
+    response.headers.set(
+      "Access-Control-Allow-Methods",
+      "GET, HEAD, PUT, DELETE, PROPFIND, OPTIONS",
+    );
+    return response;
+  };
+
+  const multistatus = () => {
+    const responses = [...files].map((name) =>
+      `<d:response><d:href>${dir}/${name}</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`
+    ).join("");
+
+    return `<?xml version="1.0" encoding="utf-8"?>
+      <d:multistatus xmlns:d="DAV:">${responses}</d:multistatus>`;
+  };
+
+  const http = Deno.serve({ port: 0, hostname: "127.0.0.1" }, (req) => {
+    const url = new URL(req.url);
+
+    if (req.method === "OPTIONS") {
+      return cors(new Response(null, { status: 204 }));
+    }
+
+    if (req.method === "PROPFIND") {
+      propfinds++;
+      return cors(
+        new Response(multistatus(), {
+          status: 207,
+          headers: { "Content-Type": "application/xml" },
+        }),
+      );
+    }
+
+    if (req.method === "PUT") {
+      files.add(decodeURIComponent(url.pathname.split("/").pop() ?? ""));
+      return cors(new Response(null, { status: 201 }));
+    }
+
+    if (req.method === "DELETE") {
+      files.delete(decodeURIComponent(url.pathname.split("/").pop() ?? ""));
+      return cors(new Response(null, { status: 204 }));
+    }
+
+    return cors(new Response(null, { status: 404 }));
+  });
+
+  const port = /** @type {Deno.NetAddr} */ (http.addr).port;
+
+  return {
+    http,
+    files,
+    dir,
+    port,
+    get propfinds() {
+      return propfinds;
+    },
+  };
+}
+
+const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const until = async (fn, ms = 20_000) => {
+  const deadline = Date.now() + ms;
+
+  while (Date.now() < deadline) {
+    const value = await fn();
+    if (value) return value;
+    await settle(100);
+  }
+
+  return await fn();
+};
+
+/**
+ * Open the file manager's upload menu and the WebDAV connect dialog.
+ *
+ * @param {string} [source] - "new" to connect a new source, otherwise an
+ *   existing source option is selected.
+ */
+async function openWebdavDialog(source) {
+  const wait = async (fn, ms = 20_000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const value = fn();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return fn();
+  };
+
+  const menu = await wait(() => document.querySelector("#upload-menu"));
+  menu.showPopover?.();
+  document.querySelector("#upload-btn").click();
+  await wait(() => document.querySelector("#upload-menu button"));
+
+  const webdav = [...document.querySelectorAll("#upload-menu button")].find(
+    (button) => button.textContent.includes("WebDAV"),
+  );
+  webdav.click();
+
+  await wait(() => document.querySelector("#connect-source-dialog")?.open);
+
+  if (source === "new") {
+    await wait(() => document.querySelector("#connect-source-field-host"));
+    return "form";
+  }
+
+  await wait(() => document.querySelector(".connect-source-option"));
+  return "existing";
+}
+
+/** Connect a new WebDAV source (fills the dialog and submits it). */
+async function connectWebdav({ host, dir }) {
+  document.querySelector("#connect-source-field-host").value = host;
+  document.querySelector("#connect-source-field-dir").value = dir;
+  document.querySelector("#connect-source-submit-btn").click();
+
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if (!document.querySelector("#connect-source-dialog")?.open) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  throw new Error("connect dialog did not close");
+}
+
+/** Select the existing source in an already-open WebDAV dialog. */
+function selectExistingSource() {
+  document.querySelector(".connect-source-option").click();
+}
+
+/** Delete one remote track through its item menu. */
+async function deleteRemote(name) {
+  window.confirm = () => true;
+
+  const item = [...document.querySelectorAll("#remote-list .file-item")]
+    .find((element) =>
+      element.querySelector(".file-item__name")?.textContent === name
+    );
+
+  if (!item) throw new Error(`No remote item named ${name}`);
+
+  const menu = item.querySelector("[popover]");
+  menu.showPopover?.();
+
+  const button = [...menu.querySelectorAll("button")].find((candidate) =>
+    candidate.textContent.includes("Delete")
+  );
+
+  button.click();
+}
+
+/** The names currently shown in the remote tracks list. */
+function remoteNames() {
+  return [...document.querySelectorAll("#remote-list .file-item__name")]
+    .map((name) => name.textContent ?? "");
+}
+
+describe("facets/data/file-manager", () => {
+  it("lists a source on reconnect", async () => {
+    const server = startFakeWebdav();
+    const host = `127.0.0.1:${server.port}`;
+
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      // The loader replaces the document while materialising the tile; retry
+      // until the facet is actually rendered in the live context.
+      await until(async () => {
+        try {
+          return await page.evaluate(() =>
+            Boolean(document.querySelector("#upload-btn")) &&
+            Boolean(document.querySelector("#remote-list"))
+          );
+        } catch {
+          return false;
+        }
+      });
+
+      // --- Connect a new WebDAV source ---------------------------------
+      expect(await page.evaluate(openWebdavDialog, { args: ["new"] })).toBe(
+        "form",
+      );
+      await page.evaluate(connectWebdav, {
+        args: [{ host, dir: server.dir }],
+      });
+
+      const initiallyListed = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.length === 2 ? names : undefined;
+      });
+
+      expect(initiallyListed.sort()).toEqual(["first.mp3", "second.flac"]);
+
+      // --- Disconnect, add a file, and reconnect -----------------------
+      await page.evaluate(() => {
+        document.querySelector("#stop-sync-btn").click();
+      });
+
+      await until(async () =>
+        page.evaluate(() =>
+          document.querySelector("#upload-btn")?.hidden === false
+        )
+      );
+
+      server.files.add("third.ogg");
+
+      expect(
+        await page.evaluate(openWebdavDialog, { args: ["existing"] }),
+      ).toBe("existing");
+      await page.evaluate(selectExistingSource);
+
+      const relisted = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.includes("third.ogg") ? names : undefined;
+      });
+
+      expect(relisted.sort()).toEqual([
+        "first.mp3",
+        "second.flac",
+        "third.ogg",
+      ]);
+    } finally {
+      await page.close();
+      await server.http.shutdown();
+    }
+  });
+
+  it("only re-lists the source of a deleted track", async () => {
+    const a = startFakeWebdav(["a1.mp3", "a2.mp3"]);
+    const b = startFakeWebdav(["b1.mp3"]);
+
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await until(async () => {
+        try {
+          return await page.evaluate(() =>
+            Boolean(document.querySelector("#upload-btn"))
+          );
+        } catch {
+          return false;
+        }
+      });
+
+      // Two independent WebDAV sources.
+      await page.evaluate(openWebdavDialog, { args: ["new"] });
+      await page.evaluate(connectWebdav, {
+        args: [{ host: `127.0.0.1:${a.port}`, dir: a.dir }],
+      });
+
+      await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.length === 2 ? names : undefined;
+      });
+
+      await page.evaluate(() => {
+        document.querySelector("#stop-sync-btn").click();
+      });
+      await until(async () =>
+        page.evaluate(() =>
+          document.querySelector("#upload-btn")?.hidden === false
+        )
+      );
+
+      await page.evaluate(openWebdavDialog, { args: ["new"] });
+      await page.evaluate(connectWebdav, {
+        args: [{ host: `127.0.0.1:${b.port}`, dir: b.dir }],
+      });
+
+      const allListed = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.includes("b1.mp3") ? names : undefined;
+      });
+      expect(allListed.sort()).toEqual(["a1.mp3", "a2.mp3", "b1.mp3"]);
+
+      const propfindsA = a.propfinds;
+      const propfindsB = b.propfinds;
+
+      await page.evaluate(deleteRemote, { args: ["a1.mp3"] });
+
+      const afterDelete = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.includes("a1.mp3") ? undefined : names;
+      });
+
+      expect(afterDelete.sort()).toEqual(["a2.mp3", "b1.mp3"]);
+
+      // Deleting from source A re-lists A so its cloud state stays accurate,
+      // but source B must not be touched.
+      expect(a.propfinds).toBeGreaterThan(propfindsA);
+      expect(b.propfinds).toBe(propfindsB);
+    } finally {
+      await page.close();
+      await a.http.shutdown();
+      await b.http.shutdown();
+    }
+  });
+});

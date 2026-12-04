@@ -62,6 +62,7 @@ import {
   patchVersions,
   snapshotPatch,
   stateItems,
+  stripUndefined,
 } from "./codec.js";
 
 /**
@@ -1226,8 +1227,9 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       const state = this.#states.get(name) ?? emptyState();
       /** @type {Record<string, any>} */
       const sealed = Object.create(null);
+      const cleanItems = items.map(stripUndefined);
 
-      for (const item of items) {
+      for (const item of cleanItems) {
         const id = String(item?.id ?? "");
         if (!id) throw new TypeError("Every record needs an id");
 
@@ -1239,7 +1241,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         );
       }
 
-      const order = items.map((item) => String(item.id));
+      const order = cleanItems.map((item) => String(item.id));
       const patch = deltaPatch(
         state,
         sealed,
@@ -1250,7 +1252,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       await this.#persistClock();
 
       if (!patch) {
-        this.#views.set(name, items.map((item) => ({ ...item })));
+        this.#views.set(name, cleanItems.map((item) => ({ ...item })));
         this.#bump(name);
         return;
       }
@@ -1262,7 +1264,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       this.#pending.set(name, patch);
       await this.#persistPending(name, true);
 
-      this.#views.set(name, items.map((item) => ({ ...item })));
+      this.#views.set(name, cleanItems.map((item) => ({ ...item })));
       this.#bump(name);
       this.#schedulePush(name);
     });

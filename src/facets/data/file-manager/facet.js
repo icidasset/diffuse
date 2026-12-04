@@ -1217,6 +1217,37 @@ async function listSource(sourceUri, tracks) {
 }
 
 /**
+ * Re-lists one source and replaces its tracks in the library. Works even when
+ * the library currently has no track for the source (e.g. after reconnecting):
+ * a placeholder seeds the listing so the input knows which source to enumerate.
+ *
+ * @param {string} sourceUri
+ * @returns {Promise<void>}
+ */
+async function refreshSource(sourceUri) {
+  const identity = sourceIdentity(sourceUri);
+  const tracks = await Output.data(outputOrchestrator.tracks);
+  const hasSource = tracks.some((track) =>
+    sourceIdentity(track.uri) === identity
+  );
+
+  const now = new Date().toISOString();
+  const seed = hasSource ? tracks : [
+    ...tracks,
+    /** @type {Track} */ ({
+      $type: "sh.diffuse.output.track",
+      id: TID.now(),
+      createdAt: now,
+      updatedAt: now,
+      kind: "placeholder",
+      uri: sourceUri,
+    }),
+  ];
+
+  await outputOrchestrator.tracks.save(await listSource(sourceUri, seed));
+}
+
+/**
  * @param {string} uri
  * @param {string} name
  */
@@ -1287,7 +1318,10 @@ async function removeRemoteEntry(uri, name) {
     // source would disappear from `sourcesOrchestrator.sources()` and
     // subsequent uploads would have no destination. The deleted track itself
     // won't come back because the cloud listing no longer contains it.
-    const listed = await inputConfigurator.list(tracks);
+    //
+    // Scope the listing to the deleted track's source: deleting one track must
+    // not make unrelated sources hit the network.
+    const listed = await listSource(uri, tracks);
     await outputOrchestrator.tracks.save(listed);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to remove entry";
@@ -1315,6 +1349,7 @@ async function removeRemoteEntry(uri, name) {
  * processing run).
  *
  * @param {string} sourceUri - The account/source URI to upload to.
+ * @returns {Promise<boolean>} Whether there was anything to upload.
  */
 async function uploadTracks(sourceUri) {
   setError(null);
@@ -1326,7 +1361,7 @@ async function uploadTracks(sourceUri) {
       t.uri.startsWith("ephemeral+cache://")
     );
 
-    if (ephemeralTracks.length === 0) return;
+    if (ephemeralTracks.length === 0) return false;
 
     // Reconstruct Files from the IDB-cached blobs. The uploaded file is
     // named after its content ID with the original extension preserved
@@ -1371,15 +1406,18 @@ async function uploadTracks(sourceUri) {
     // may not be fully initialised yet when this runs.
     const listed = await listSource(sourceUri, detachedTracks);
     await outputOrchestrator.tracks.save(listed);
+
+    return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to upload tracks";
     if (msg.includes("expired")) {
       // Token expired — trigger reconnection. Ephemeral tracks are preserved
       // in IDB and will be uploaded automatically after reconnection.
       reconnectSync();
-      return;
+      return true;
     }
     setError(msg);
+    return true;
   } finally {
     uploadState.value = "idle";
   }
@@ -1431,12 +1469,17 @@ async function enterSyncMode(scheme) {
  * Arms syncing for the given source and uploads all pending local tracks to
  * it. The destination must already be consulted (or have just been created).
  *
+ * When there is nothing new to upload (e.g. disconnecting and reconnecting),
+ * the source is listed anyway so all of its existing files show up.
+ *
  * @param {string} scheme
  * @param {string} sourceUri
  */
 async function beginSync(scheme, sourceUri) {
   await enterSyncMode(scheme);
-  await uploadTracks(sourceUri);
+
+  const uploaded = await uploadTracks(sourceUri);
+  if (!uploaded) await refreshSource(sourceUri);
 }
 
 /**

@@ -215,6 +215,24 @@ async function saveTracks(ids) {
   );
 }
 
+/**
+ * Runs inside a page: save one track whose optional fields are explicitly
+ * `undefined`. Record Sync must drop them before encoding with DAG-CBOR.
+ */
+async function saveTrackWithUndefinedFields() {
+  await globalThis.__el.tracks.save([
+    {
+      $type: "sh.diffuse.output.track",
+      id: "t1",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      uri: "https://example.com/t1.mp3",
+      stats: undefined,
+      tags: undefined,
+    },
+  ]);
+}
+
 /** Runs inside a page: the visible ids, or undefined while loading. */
 function trackIds() {
   const collection = globalThis.__el.tracks.collection();
@@ -588,6 +606,67 @@ describe("components/output/raw/firkin/encrypted/record-sync", () => {
     } finally {
       await pageA.close();
       await pageB.close();
+      await http.shutdown();
+    }
+  });
+
+  it("persists tracks with undefined optional fields across a reload", async () => {
+    const { http, port, registry } = startFakeFirkin();
+    const apiBase = `http://127.0.0.1:${port}`;
+    const accountSeed = Array.from(new Uint8Array(32).fill(31));
+    const sessionSeed = Array.from(new Uint8Array(32).fill(51));
+    const namespace = "record-sync-undefined";
+    const id = "record-sync-undefined";
+    const args = {
+      apiBase,
+      accountSeed,
+      sessionSeed,
+      saltHex: HEX(SALT),
+      id,
+      namespace,
+    };
+
+    await using browser = await launch();
+    const page = await browser.newPage(DEVICE_URL);
+
+    try {
+      const device = await page.evaluate(setupDevice, { args: [args] });
+      expect(device.ready).toBe(true);
+
+      await page.evaluate(resetOperations);
+      await page.evaluate(saveTrackWithUndefinedFields);
+
+      expect(await page.evaluate(trackIds)).toEqual(["t1"]);
+
+      // The push must land even though the record carried `undefined` fields.
+      const encodedTracks = [...new TextEncoder().encode("tracks")]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+
+      const published = await until(() =>
+        [...registry.keys()].some((key) =>
+          key.startsWith("diffuse.output.record-sync.") &&
+          key.includes(`/${encodedTracks}.`) &&
+          key.endsWith(device.device)
+        )
+      );
+      expect(published).toBe(true);
+
+      const warnings = (await page.evaluate(operationCounts)).warnings;
+      expect(warnings.filter((line) => line.includes("Could not cache")))
+        .toEqual([]);
+      expect(warnings.filter((line) => line.includes("Could not push")))
+        .toEqual([]);
+
+      // Reload: only the persisted state (local cache or the pushed log) can
+      // bring the track back.
+      await page.goto(DEVICE_URL);
+      const reloaded = await page.evaluate(setupDevice, { args: [args] });
+      expect(reloaded.ready).toBe(true);
+
+      expect(await until(() => page.evaluate(trackIds))).toEqual(["t1"]);
+    } finally {
+      await page.close();
       await http.shutdown();
     }
   });

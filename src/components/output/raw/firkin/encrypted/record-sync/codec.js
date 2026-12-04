@@ -117,9 +117,46 @@ export function stateItems(state) {
   return ids.map((id) => state.records[id].record);
 }
 
+/**
+ * Remove `undefined`-valued properties recursively.
+ *
+ * Records come from other components and regularly carry optional fields set
+ * to `undefined` (e.g. `stats`/`tags` on a freshly listed track). DAG-CBOR, which
+ * this state and its patches are encoded with, cannot represent `undefined` at
+ * all — it throws instead of dropping the field like JSON does.
+ *
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+export function stripUndefined(value) {
+  if (Array.isArray(value)) {
+    return /** @type {T} */ (value.map((entry) =>
+      entry === undefined ? null : stripUndefined(entry)
+    ));
+  }
+
+  if (value !== null && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      /** @type {Record<string, unknown>} */
+      const out = {};
+
+      for (const [key, entry] of Object.entries(value)) {
+        if (entry === undefined) continue;
+        out[key] = stripUndefined(entry);
+      }
+
+      return /** @type {T} */ (out);
+    }
+  }
+
+  return value;
+}
+
 /** @param {State} state */
 export function encodeState(state) {
-  return new Uint8Array(DagCBOR.encode(state));
+  return new Uint8Array(DagCBOR.encode(stripUndefined(state)));
 }
 
 /**
@@ -164,7 +201,7 @@ export function decodeState(bytes) {
 
 /** @param {Patch} patch */
 export function encodePatch(patch) {
-  return new Uint8Array(DagCBOR.encode(patch));
+  return new Uint8Array(DagCBOR.encode(stripUndefined(patch)));
 }
 
 /**
