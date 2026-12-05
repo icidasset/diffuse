@@ -173,4 +173,35 @@ describe("components/supplement/teal.fm", () => {
 
     expect(result).toBe(false);
   });
+
+  // Privacy
+
+  it("buildPlayItem omits the track URI", async () => {
+    const result = await testWeb(async () => {
+      const mod = await import("~/components/supplement/teal.fm/element.js");
+
+      return mod.buildPlayItem(
+        {
+          $type: "sh.diffuse.output.track",
+          id: "t1",
+          uri: "https://private.example.com/library/secret-token/track.mp3",
+          tags: {
+            title: "Song",
+            artist: "Artist",
+            album: "Album",
+            artists: ["Artist"],
+            isrc: ["USAAA0000001"],
+          },
+          stats: { duration: 180_000 },
+        },
+        Date.UTC(2024, 0, 1, 12, 0, 0),
+        180_000,
+      );
+    });
+
+    expect(result.trackName).toBe("Song");
+    expect(result.duration).toBe(180);
+    expect("originUri" in result).toBe(false);
+    expect(JSON.stringify(result)).not.toContain("secret-token");
+  });
 });

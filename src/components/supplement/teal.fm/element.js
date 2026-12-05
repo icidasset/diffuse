@@ -39,6 +39,53 @@ const SUBMISSION_CLIENT_AGENT = "sh.diffuse/unknown";
 const DEFAULT_STATUS_EXPIRY_MS = 10 * 60 * 1000;
 
 ////////////////////////////////////////////
+// RECORDS
+////////////////////////////////////////////
+
+/**
+ * Build a `fm.teal.feed.defs#playView` from a track.
+ *
+ * Track URIs are deliberately omitted: they are private (personal server
+ * addresses, library paths, signed URLs) and must not leave the device.
+ *
+ * @param {Track} track
+ * @param {number} playedAt Unix timestamp in milliseconds
+ * @param {number | undefined} durationMs
+ * @returns {Record<string, unknown>}
+ */
+export function buildPlayItem(track, playedAt, durationMs) {
+  const tags = track.tags ?? {};
+
+  const artistNames = (tags.artists?.length ? tags.artists : [tags.artist])
+    .map((name) => name?.trim())
+    .filter((name) => !!name);
+
+  /** @type {Record<string, unknown>} */
+  const item = {
+    trackName: tags.title?.trim() || "Unknown",
+    artists: (artistNames.length ? artistNames : ["Unknown"]).map(
+      (artistName) => ({ artistName }),
+    ),
+    playedTime: new Date(playedAt).toISOString(),
+    submissionClientAgent: SUBMISSION_CLIENT_AGENT,
+  };
+
+  const duration = track.stats?.duration ?? durationMs;
+  if (duration != null && duration > 0) {
+    // Teal.fm records the duration in whole seconds.
+    item.duration = Math.max(1, Math.round(duration / 1000));
+  }
+
+  const releaseName = tags.album?.trim();
+  if (releaseName) item.releaseName = releaseName;
+
+  const isrc = tags.isrc?.find((code) => !!code);
+  if (isrc) item.isrc = isrc;
+
+  return item;
+}
+
+////////////////////////////////////////////
 // ELEMENT
 ////////////////////////////////////////////
 
@@ -223,7 +270,7 @@ class TealScrobbler extends BroadcastableDiffuseElement {
     await this.#putRecord(did, STATUS_COLLECTION, STATUS_RKEY, {
       time: new Date(startedAt).toISOString(),
       expiry: new Date(startedAt + expiryMs).toISOString(),
-      item: this.#playItem(track, startedAt, durationMs),
+      item: buildPlayItem(track, startedAt, durationMs),
     });
   }
 
@@ -242,57 +289,11 @@ class TealScrobbler extends BroadcastableDiffuseElement {
       did,
       PLAY_COLLECTION,
       tidNow(),
-      this.#playItem(track, startedAt, durationMs),
+      buildPlayItem(track, startedAt, durationMs),
     );
   }
 
-  // RECORDS
-
-  /**
-   * Build a `fm.teal.feed.defs#playView` from a track.
-   *
-   * @param {Track} track
-   * @param {number} playedAt Unix timestamp in milliseconds
-   * @param {number | undefined} durationMs
-   * @returns {Record<string, unknown>}
-   */
-  #playItem(track, playedAt, durationMs) {
-    const tags = track.tags ?? {};
-
-    const artistNames = (tags.artists?.length ? tags.artists : [tags.artist])
-      .map((name) => name?.trim())
-      .filter((name) => !!name);
-
-    /** @type {Record<string, unknown>} */
-    const item = {
-      trackName: tags.title?.trim() || "Unknown",
-      artists: (artistNames.length ? artistNames : ["Unknown"]).map(
-        (artistName) => ({ artistName }),
-      ),
-      playedTime: new Date(playedAt).toISOString(),
-      submissionClientAgent: SUBMISSION_CLIENT_AGENT,
-    };
-
-    const duration = track.stats?.duration ?? durationMs;
-    if (duration != null && duration > 0) {
-      // Teal.fm records the duration in whole seconds.
-      item.duration = Math.max(1, Math.round(duration / 1000));
-    }
-
-    const releaseName = tags.album?.trim();
-    if (releaseName) item.releaseName = releaseName;
-
-    const isrc = tags.isrc?.find((code) => !!code);
-    if (isrc) item.isrc = isrc;
-
-    // `originUri` expects an absolute URI; a local path isn't one, so skip it.
-    const originUri = track.uri?.trim();
-    if (originUri && /^[a-z][a-z0-9+.-]*:/i.test(originUri)) {
-      item.originUri = originUri;
-    }
-
-    return item;
-  }
+  // WRITES
 
   /**
    * Write a record to the signed-in user's repository.
