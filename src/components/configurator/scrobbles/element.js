@@ -1,4 +1,5 @@
 import { defineElement, DiffuseElement } from "~/common/element.js";
+import { signal } from "~/common/signal.js";
 
 /**
  * @import {Track} from "~/definitions/types.d.ts"
@@ -14,6 +15,36 @@ import { defineElement, DiffuseElement } from "~/common/element.js";
  */
 class ScrobblesConfigurator extends DiffuseElement {
   static NAME = "diffuse/configurator/scrobbles";
+
+  // SIGNALS
+
+  #revision = signal(0);
+
+  /** Bumped whenever a scrobbler is added to or removed from the configurator. */
+  revision = this.#revision.get;
+
+  /** @type {MutationObserver | null} */
+  #observer = null;
+
+  // LIFECYCLE
+
+  /** @override */
+  connectedCallback() {
+    super.connectedCallback();
+
+    if (this.#observer) return;
+
+    this.#observer = new MutationObserver(() => this.#revision.value++);
+    this.#observer.observe(this.root(), { childList: true });
+  }
+
+  /** @override */
+  disconnectedCallback() {
+    this.#observer?.disconnect();
+    this.#observer = null;
+
+    super.disconnectedCallback();
+  }
 
   // SCROBBLE ACTIONS
 

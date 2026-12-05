@@ -4,7 +4,7 @@ import { clearSession, readSession, saveSession } from "../session.js";
 
 /**
  * @import {Track} from "~/definitions/types.d.ts"
- * @import {ScrobbleElement} from "@specs/components/supplement/types.d.ts"
+ * @import {ScrobbleElement, ScrobbleStatus} from "@specs/components/supplement/types.d.ts"
  */
 
 ////////////////////////////////////////////
@@ -28,6 +28,7 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
 
   #handle = signal(/** @type {string | null} */ (null));
   #userToken = signal(/** @type {string | null} */ (null));
+  #status = signal(/** @type {ScrobbleStatus} */ ("idle"));
   #isAuthenticating = signal(false);
 
   // STATE
@@ -35,6 +36,7 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
   handle = this.#handle.get;
   isAuthenticated = computed(() => this.#userToken.value !== null);
   isAuthenticating = this.#isAuthenticating.get;
+  status = this.#status.get;
 
   // LIFECYCLE
 
@@ -47,6 +49,7 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
 
         setHandle: { strategy: "replicate", fn: this.#handle.set },
         setUserToken: { strategy: "replicate", fn: this.#userToken.set },
+        setStatus: { strategy: "replicate", fn: this.#status.set },
       });
 
       if (actions) {
@@ -55,6 +58,7 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
 
         this.#handle.set = actions.setHandle;
         this.#userToken.set = actions.setUserToken;
+        this.#status.set = actions.setStatus;
       }
     }
 
@@ -75,13 +79,18 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
         if (await this.isLeader()) {
           this.#userToken.set(token);
           this.#handle.set(username);
+          this.#status.set("connected");
         } else {
           this.#userToken.value = token;
           this.#handle.value = username;
+          this.#status.value = "connected";
         }
       } catch {
         await clearSession(this, STORAGE_KEY);
+        this.#status.value = "disconnected";
       }
+    } else {
+      this.#status.value = "disconnected";
     }
   }
 
@@ -98,6 +107,7 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
       const username = await this.#validateToken(token);
       this.#userToken.set(token);
       this.#handle.set(username);
+      this.#status.set("connected");
       await saveSession(this, STORAGE_KEY, JSON.stringify({ token, username }));
     } catch (err) {
       console.warn("listenbrainz: failed to authenticate", err);
@@ -113,6 +123,7 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
   async signOut() {
     this.#userToken.set(null);
     this.#handle.set(null);
+    this.#status.set("disconnected");
     await clearSession(this, STORAGE_KEY);
   }
 
@@ -209,6 +220,10 @@ class ListenBrainzScrobbler extends BroadcastableDiffuseElement {
     });
 
     const data = await response.json();
+
+    if (response.status === 401 || data.code === 401) {
+      this.#status.value = "reauth-required";
+    }
 
     if (data.code && data.code !== 200) {
       throw new Error(`listenbrainz error ${data.code}: ${data.error}`);

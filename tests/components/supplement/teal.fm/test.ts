@@ -72,7 +72,7 @@ describe("components/supplement/teal.fm", () => {
     expect(result.marker).toBe(null);
   });
 
-  it("clears the saved session marker when the OAuth session is gone", async () => {
+  it("marks the account for reconnection when the OAuth session is gone", async () => {
     const result = await testWeb(async () => {
       localStorage.setItem(
         "diffuse/supplement/teal.fm/session",
@@ -93,15 +93,45 @@ describe("components/supplement/teal.fm", () => {
       return {
         authenticated: el.isAuthenticated(),
         handle: el.handle(),
+        status: el.status(),
         did: localStorage.getItem("diffuse/supplement/teal.fm/atproto/did"),
         marker: localStorage.getItem("diffuse/supplement/teal.fm/session"),
+        reauth: localStorage.getItem("diffuse/supplement/teal.fm/reauth"),
       };
     });
 
     expect(result.authenticated).toBe(false);
-    expect(result.handle).toBe(null);
+    // The account is kept around so the UI can ask the user to reconnect.
+    expect(result.handle).toBe("did:plc:example");
+    expect(result.status).toBe("reauth-required");
     expect(result.did).toBe(null);
     expect(result.marker).toBe(null);
+    expect(result.reauth).toBe("did:plc:example");
+  });
+
+  it("reports reauth-required from a persisted reauth marker", async () => {
+    const result = await testWeb(async () => {
+      localStorage.setItem(
+        "diffuse/supplement/teal.fm/reauth",
+        "did:plc:example",
+      );
+
+      const mod = await import("~/components/supplement/teal.fm/element.js");
+      const el = new mod.CLASS();
+      document.body.append(el);
+
+      await new Promise((r) => setTimeout(r, 50));
+
+      return {
+        authenticated: el.isAuthenticated(),
+        handle: el.handle(),
+        status: el.status(),
+      };
+    });
+
+    expect(result.authenticated).toBe(false);
+    expect(result.handle).toBe("did:plc:example");
+    expect(result.status).toBe("reauth-required");
   });
 
   // Sign out
@@ -123,13 +153,17 @@ describe("components/supplement/teal.fm", () => {
       return {
         authenticated: el.isAuthenticated(),
         handle: el.handle(),
+        status: el.status(),
         marker: localStorage.getItem("diffuse/supplement/teal.fm/session"),
+        reauth: localStorage.getItem("diffuse/supplement/teal.fm/reauth"),
       };
     });
 
     expect(result.authenticated).toBe(false);
     expect(result.handle).toBe(null);
+    expect(result.status).toBe("disconnected");
     expect(result.marker).toBe(null);
+    expect(result.reauth).toBe(null);
   });
 
   // Unauthenticated API calls

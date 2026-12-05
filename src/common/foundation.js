@@ -47,6 +47,9 @@ const signals = {
     scope: signal(
       /** @type {import("~/components/engine/scope/element.js").CLASS | null} */ (null),
     ),
+    notifications: signal(
+      /** @type {import("~/components/engine/notifications/element.js").CLASS | null} */ (null),
+    ),
   },
 
   orchestrator: {
@@ -71,6 +74,11 @@ const signals = {
     mediaSession: signal(
       /** @type {import("~/components/orchestrator/media-session/element.js").CLASS | null} */ (null),
     ),
+    notifications: {
+      scrobbling: signal(
+        /** @type {import("~/components/orchestrator/notifications/scrobbling/element.js").CLASS | null} */ (null),
+      ),
+    },
     output: signal(
       /** @type {import("~/components/orchestrator/output/element.js").CLASS | null} */ (null),
     ),
@@ -116,6 +124,7 @@ export const config = {
     queue,
     repeatShuffle,
     scope,
+    notifications,
   },
 
   orchestrator: {
@@ -126,6 +135,9 @@ export const config = {
     autoQueue,
     favourites,
     mediaSession,
+    notifications: {
+      scrobbling,
+    },
     output,
     processTracks,
     queueAudio,
@@ -153,6 +165,7 @@ export const config = {
       queue: signals.engine.queue.get,
       repeatShuffle: signals.engine.repeatShuffle.get,
       scope: signals.engine.scope.get,
+      notifications: signals.engine.notifications.get,
     },
 
     orchestrator: {
@@ -163,6 +176,9 @@ export const config = {
       autoQueue: signals.orchestrator.autoQueue.get,
       favourites: signals.orchestrator.favourites.get,
       mediaSession: signals.orchestrator.mediaSession.get,
+      notifications: {
+        scrobbling: signals.orchestrator.notifications.scrobbling.get,
+      },
       output: signals.orchestrator.output.get,
       processTracks: signals.orchestrator.processTracks.get,
       queueAudio: signals.orchestrator.queueAudio.get,
@@ -339,6 +355,17 @@ async function scope() {
   s.setAttribute("group", GROUP);
 
   return findExistingOrAdd(s, signals.engine.scope);
+}
+
+async function notifications() {
+  const { CLASS: NotificationsEngine } = await import(
+    "~/components/engine/notifications/element.js"
+  );
+
+  const n = new NotificationsEngine();
+  n.setAttribute("group", GROUP);
+
+  return findExistingOrAdd(n, signals.engine.notifications);
 }
 
 // Orchestrators
@@ -560,6 +587,28 @@ async function scrobbleAudio() {
   sao.setAttribute("scrobble-selector", sc.selector);
 
   return findExistingOrAdd(sao, signals.orchestrator.scrobbleAudio);
+}
+
+async function scrobbling() {
+  const [
+    { CLASS: ScrobblingNotificationsOrchestrator },
+    n,
+    sc,
+  ] = await Promise.all([
+    import("~/components/orchestrator/notifications/scrobbling/element.js"),
+    notifications(),
+    scrobbles(),
+  ]);
+
+  const sno = new ScrobblingNotificationsOrchestrator();
+  sno.setAttribute("group", GROUP);
+  sno.setAttribute("notifications-selector", n.selector);
+  sno.setAttribute("scrobble-selector", sc.selector);
+
+  return findExistingOrAdd(
+    sno,
+    signals.orchestrator.notifications.scrobbling,
+  );
 }
 
 async function spectrogramAudio() {

@@ -4,7 +4,7 @@ import foundation from "~/common/foundation.js";
 
 
 /**
- * @import {ScrobbleElement} from "@specs/components/supplement/types.d.ts"
+ * @import {ScrobbleElement, ScrobbleStatus} from "@specs/components/supplement/types.d.ts"
  * @import {Track} from "~/definitions/types.d.ts"
  */
 
@@ -41,6 +41,7 @@ class PretendScrobbler extends BroadcastableDiffuseElement {
   isAuthenticated = signal(true).get;
   isAuthenticating = signal(false).get;
   handle = signal(null).get;
+  status = signal(/** @type {ScrobbleStatus} */ ("connected")).get;
 
   async nowPlaying() {}
 

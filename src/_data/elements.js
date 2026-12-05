@@ -101,6 +101,12 @@ export default {
       desc: "Plays audio through audio elements.",
     },
     {
+      url: "components/engine/notifications/element.js",
+      title: "Notifications",
+      desc:
+        "Holds notifications keyed by id, shared across tabs. A notification carries a message, a kind, and an optional action link.",
+    },
+    {
       url: "components/engine/queue/element.js",
       title: "Queue",
       desc: "A queue for tracks.",
@@ -262,6 +268,12 @@ export default {
       title: "Scrobble + Audio",
       desc:
         "Connects the audio engine with a scrobbler element. Calls nowPlaying when a track starts playing and scrobble once the user has listened long enough.",
+    },
+    {
+      url: "components/orchestrator/notifications/scrobbling/element.js",
+      title: "Notifications / Scrobbling",
+      desc:
+        "Watches the scrobbler configurator and adds a notification when a scrobbler needs to be reconnected.",
     },
     {
       url: "components/orchestrator/sources/element.js",

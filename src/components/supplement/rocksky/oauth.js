@@ -138,17 +138,17 @@ export function login(handle) {
 /**
  * Attempt to restore an existing Rocksky session or finalize an OAuth callback.
  *
- * Returns the session if successful, or `null` if there is no session to
- * restore. Transient failures (offline, timeouts, auth server errors) are
+ * Returns `{ session }` if successful. Returns `{ session: null }` when there
+ * is no session to restore, and `{ session: null, reauthDid }` when a stored
+ * session existed but can no longer be used (the caller should ask the user to
+ * reconnect). Transient failures (offline, timeouts, auth server errors) are
  * re-thrown and leave the stored session untouched, so a later attempt can
- * still refresh it. The stored session is only discarded when it is
- * definitively unusable (revoked / expired refresh token).
+ * still refresh it.
  *
- * @returns {Promise<Session | null>}
+ * @returns {Promise<{ session: Session } | { session: null, reauthDid?: string }>}
  */
 export function restoreOrFinalize() {
   return withOAuthContext(OWNER, configure, async () => {
-
     const loc = globalThis.location;
     const params = new URLSearchParams(loc.hash.slice(1));
 
@@ -166,14 +166,14 @@ export function restoreOrFinalize() {
       history.replaceState(null, "", loc.pathname + loc.search);
       localStorage.setItem(DID_STORAGE_KEY, result.session.info.sub);
 
-      return result.session;
+      return { session: result.session };
     }
 
     const did = localStorage.getItem(DID_STORAGE_KEY);
 
     if (did) {
       try {
-        return await getSession(asDid(did));
+        return { session: await getSession(asDid(did)) };
       } catch (err) {
         // A `TokenRefreshError` means the refresh token was rejected (revoked
         // or expired): the session is gone and the user has to sign in again.
@@ -183,14 +183,14 @@ export function restoreOrFinalize() {
         if (err instanceof TokenRefreshError) {
           console.warn("Rocksky: stored session is no longer valid", err);
           clearStoredSessionUnlocked();
-          return null;
+          return { session: null, reauthDid: did };
         }
 
         throw err;
       }
     }
 
-    return null;
+    return { session: null };
   });
 }
 

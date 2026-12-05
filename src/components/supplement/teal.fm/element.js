@@ -17,7 +17,7 @@ import {
 
 /**
  * @import {Track} from "~/definitions/types.d.ts"
- * @import {ScrobbleElement} from "@specs/components/supplement/types.d.ts"
+ * @import {ScrobbleElement, ScrobbleStatus} from "@specs/components/supplement/types.d.ts"
  */
 
 ////////////////////////////////////////////
@@ -25,6 +25,7 @@ import {
 ////////////////////////////////////////////
 
 const STORAGE_KEY = "diffuse/supplement/teal.fm/session";
+const REAUTH_KEY = "diffuse/supplement/teal.fm/reauth";
 
 const PLAY_COLLECTION = "fm.teal.feed.play";
 const STATUS_COLLECTION = "fm.teal.actor.status";
@@ -99,6 +100,7 @@ class TealScrobbler extends BroadcastableDiffuseElement {
 
   #handle = signal(/** @type {string | null} */ (null));
   #connected = signal(false);
+  #status = signal(/** @type {ScrobbleStatus} */ ("idle"));
   #isAuthenticating = signal(false);
 
   // STATE
@@ -106,6 +108,7 @@ class TealScrobbler extends BroadcastableDiffuseElement {
   handle = this.#handle.get;
   isAuthenticated = this.#connected.get;
   isAuthenticating = this.#isAuthenticating.get;
+  status = this.#status.get;
 
   // LIFECYCLE
 
@@ -119,6 +122,7 @@ class TealScrobbler extends BroadcastableDiffuseElement {
 
         setHandle: { strategy: "replicate", fn: this.#handle.set },
         setConnected: { strategy: "replicate", fn: this.#connected.set },
+        setStatus: { strategy: "replicate", fn: this.#status.set },
       });
 
       if (actions) {
@@ -127,6 +131,7 @@ class TealScrobbler extends BroadcastableDiffuseElement {
 
         this.#handle.set = actions.setHandle;
         this.#connected.set = actions.setConnected;
+        this.#status.set = actions.setStatus;
       }
     }
 
@@ -139,13 +144,27 @@ class TealScrobbler extends BroadcastableDiffuseElement {
     await this.whenConnected();
 
     try {
-      const session = await restoreOrFinalize();
+      const result = await restoreOrFinalize();
 
-      if (session) {
-        const did = session.info.sub;
+      if (result.session) {
+        const did = result.session.info.sub;
 
         await this.#setConnection(did);
         await saveSession(this, STORAGE_KEY, JSON.stringify({ did }));
+        return;
+      }
+
+      if (result.reauthDid) {
+        await this.#setReauthRequired(result.reauthDid);
+        return;
+      }
+
+      // A stale marker means the user was connected before and the session
+      // couldn't be refreshed; keep asking them to reconnect until they do.
+      const reauthDid = await readSession(this, REAUTH_KEY);
+
+      if (reauthDid) {
+        await this.#setReauthRequired(reauthDid);
         return;
       }
 
@@ -158,6 +177,13 @@ class TealScrobbler extends BroadcastableDiffuseElement {
       // Transient failure (offline, timeout, auth server hiccup). The session
       // is still stored, so keep the persisted state and retry later.
       console.warn("Teal.fm: Failed to restore/finalize session", err);
+    }
+
+    const reauthDid = await readSession(this, REAUTH_KEY);
+
+    if (reauthDid) {
+      await this.#setReauthRequired(reauthDid);
+      return;
     }
 
     // Restore previously stored connection state.
@@ -184,17 +210,44 @@ class TealScrobbler extends BroadcastableDiffuseElement {
   async #setConnection(did) {
     const connected = did !== null;
 
+    if (connected) {
+      await clearSession(this, REAUTH_KEY);
+    }
+
     if (await this.isLeader()) {
       this.#connected.set(connected);
       this.#handle.set(did);
+      this.#status.set(connected ? "connected" : "disconnected");
     } else {
       this.#connected.value = connected;
       this.#handle.value = did;
+      this.#status.value = connected ? "connected" : "disconnected";
     }
 
     if (!connected) {
       await clearSession(this, STORAGE_KEY);
     }
+  }
+
+  /**
+   * The account used to be connected, but its credential can no longer be
+   * refreshed. Keep the account id around so the UI can ask for a reconnect.
+   *
+   * @param {string} did
+   */
+  async #setReauthRequired(did) {
+    if (await this.isLeader()) {
+      this.#connected.set(false);
+      this.#handle.set(did);
+      this.#status.set("reauth-required");
+    } else {
+      this.#connected.value = false;
+      this.#handle.value = did;
+      this.#status.value = "reauth-required";
+    }
+
+    await clearSession(this, STORAGE_KEY);
+    await saveSession(this, REAUTH_KEY, did);
   }
 
   /**
@@ -205,15 +258,19 @@ class TealScrobbler extends BroadcastableDiffuseElement {
   async #handleSessionLost() {
     console.warn("Teal.fm: session expired or revoked; sign-in required");
 
+    const did = this.#handle.value;
+
     try {
       await clearStoredSession();
     } catch (err) {
       console.warn("Teal.fm: Failed to clear stored session", err);
     }
 
-    this.#connected.set(false);
-    this.#handle.set(null);
-    await clearSession(this, STORAGE_KEY);
+    if (did) {
+      await this.#setReauthRequired(did);
+    } else {
+      await this.#setConnection(null);
+    }
   }
 
   // AUTH
@@ -241,7 +298,9 @@ class TealScrobbler extends BroadcastableDiffuseElement {
     // Reflect the disconnect immediately; revocation is best-effort.
     this.#connected.set(false);
     this.#handle.set(null);
+    this.#status.set("disconnected");
     await clearSession(this, STORAGE_KEY);
+    await clearSession(this, REAUTH_KEY);
 
     try {
       await logout();

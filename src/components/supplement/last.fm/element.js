@@ -10,7 +10,7 @@ import { clearSession, readSession, saveSession } from "../session.js";
 
 /**
  * @import {Track} from "~/definitions/types.d.ts"
- * @import {ScrobbleElement} from "@specs/components/supplement/types.d.ts"
+ * @import {ScrobbleElement, ScrobbleStatus} from "@specs/components/supplement/types.d.ts"
  */
 
 ////////////////////////////////////////////
@@ -46,6 +46,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
 
   #handle = signal(/** @type {string | null} */ (null));
   #sessionKey = signal(/** @type {string | null} */ (null));
+  #status = signal(/** @type {ScrobbleStatus} */ ("idle"));
   #isAuthenticating = signal(false);
 
   // STATE
@@ -53,6 +54,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
   handle = this.#handle.get;
   isAuthenticated = computed(() => this.#sessionKey.value !== null);
   isAuthenticating = this.#isAuthenticating.get;
+  status = this.#status.get;
 
   // LIFECYCLE
 
@@ -66,6 +68,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
 
         setHandle: { strategy: "replicate", fn: this.#handle.set },
         setSession: { strategy: "replicate", fn: this.#sessionKey.set },
+        setStatus: { strategy: "replicate", fn: this.#status.set },
       });
 
       if (actions) {
@@ -74,6 +77,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
 
         this.#handle.set = actions.setHandle;
         this.#sessionKey.set = actions.setSession;
+        this.#status.set = actions.setStatus;
       }
     }
 
@@ -105,6 +109,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
         await this.#setSession(session);
       } catch (err) {
         console.warn("last.fm: failed to exchange token for session", err);
+        this.#status.value = "disconnected";
       } finally {
         this.#isAuthenticating.set(false);
       }
@@ -120,13 +125,18 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
         if (await this.isLeader()) {
           this.#sessionKey.set(key);
           this.#handle.set(handle);
+          this.#status.set("connected");
         } else {
           this.#sessionKey.value = key;
           this.#handle.value = handle;
+          this.#status.value = "connected";
         }
       } catch {
         await clearSession(this, STORAGE_KEY);
+        this.#status.value = "disconnected";
       }
+    } else {
+      this.#status.value = "disconnected";
     }
   }
 
@@ -153,6 +163,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
   async signOut() {
     this.#sessionKey.set(null);
     this.#handle.set(null);
+    this.#status.set("disconnected");
     await clearSession(this, STORAGE_KEY);
   }
 
@@ -160,6 +171,7 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
   async #setSession({ key, name: handle }) {
     this.#sessionKey.set(key);
     this.#handle.set(handle);
+    this.#status.set("connected");
     await saveSession(this, STORAGE_KEY, JSON.stringify({ key, name: handle }));
   }
 
@@ -239,7 +251,11 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
     const data = await response.json();
 
     if (data.error) {
-      throw new Error(`last.fm error ${data.error}: ${data.message}`);
+      const error = /** @type {Error & { code?: number }} */ (
+        new Error(`last.fm error ${data.error}: ${data.message}`)
+      );
+      error.code = data.error;
+      throw error;
     }
 
     return data;
@@ -253,7 +269,17 @@ class LastFmScrobbler extends BroadcastableDiffuseElement {
   async #authenticatedCall(method, params = {}) {
     const sk = this.#sessionKey.value;
     if (!sk) throw new Error("Not authenticated with last.fm");
-    return this.#call(method, { ...params, sk });
+
+    try {
+      return await this.#call(method, { ...params, sk });
+    } catch (err) {
+      // Last.fm error 9: invalid session key — the user must reconnect.
+      if (/** @type {{ code?: number }} */ (err).code === 9) {
+        this.#status.value = "reauth-required";
+      }
+
+      throw err;
+    }
   }
 
   /**

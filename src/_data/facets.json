@@ -341,6 +341,13 @@
     "desc": "Connect to Teal.fm to setup the Teal.fm scrobbler."
   },
   {
+    "url": "facets/misc/notifications/prelude/index.tile",
+    "title": "Notifications",
+    "kind": "prelude",
+    "category": "Miscellaneous",
+    "desc": "Show notifications from Diffuse features, such as scrobblers that need reconnecting."
+  },
+  {
     "url": "facets/setup/index.tile",
     "title": "Setup",
     "category": "Miscellaneous",

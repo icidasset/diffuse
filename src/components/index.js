@@ -11,6 +11,7 @@ import * as _ConfiguratorOutput from "./configurator/output/element.js"
 import * as _ConfiguratorScrobbles from "./configurator/scrobbles/element.js"
 import * as _ConfiguratorUpload from "./configurator/upload/element.js"
 import * as _EngineAudio from "./engine/audio/element.js"
+import * as _EngineNotifications from "./engine/notifications/element.js"
 import * as _EngineQueue from "./engine/queue/element.js"
 import * as _EngineRepeatShuffle from "./engine/repeat-shuffle/element.js"
 import * as _EngineScope from "./engine/scope/element.js"
@@ -32,6 +33,7 @@ import * as _OrchestratorCooperativePlaylists from "./orchestrator/cooperative-p
 import * as _OrchestratorCoverGroups from "./orchestrator/cover-groups/element.js"
 import * as _OrchestratorFavourites from "./orchestrator/favourites/element.js"
 import * as _OrchestratorMediaSession from "./orchestrator/media-session/element.js"
+import * as _OrchestratorNotificationsScrobbling from "./orchestrator/notifications/scrobbling/element.js"
 import * as _OrchestratorOutput from "./orchestrator/output/element.js"
 import * as _OrchestratorProcessTracks from "./orchestrator/process-tracks/element.js"
 import * as _OrchestratorQueueAudio from "./orchestrator/queue-audio/element.js"
@@ -82,6 +84,7 @@ export const configurator = {
 
 export const engine = {
   audio: _EngineAudio,
+  notifications: _EngineNotifications,
   queue: _EngineQueue,
   repeatShuffle: _EngineRepeatShuffle,
   scope: _EngineScope,
@@ -112,6 +115,9 @@ export const orchestrator = {
   coverGroups: _OrchestratorCoverGroups,
   favourites: _OrchestratorFavourites,
   mediaSession: _OrchestratorMediaSession,
+  notifications: {
+    scrobbling: _OrchestratorNotificationsScrobbling,
+  },
   output: _OrchestratorOutput,
   processTracks: _OrchestratorProcessTracks,
   queueAudio: _OrchestratorQueueAudio,
