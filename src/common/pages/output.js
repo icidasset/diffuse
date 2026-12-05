@@ -1,4 +1,4 @@
-import { effect, signal } from "~/common/signal.js";
+import { effect } from "~/common/signal.js";
 import { insertPreludes } from "~/common/facets/prelude.js";
 import foundation from "~/common/foundation.js";
 
@@ -7,7 +7,6 @@ elements.id = "elements-container";
 document.body.appendChild(elements);
 
 let preludeInserted = false;
-const preludeLoaded = signal(false);
 
 effect(() => {
   const out = foundation.signals.orchestrator.output();
@@ -21,9 +20,6 @@ effect(() => {
     insertPreludes(col.data, elements)
       .catch((err) => {
         console.error("Failed to insert preludes:", err);
-      })
-      .finally(() => {
-        preludeLoaded.set(true);
       });
   }
 });
@@ -31,25 +27,11 @@ effect(() => {
 export async function output() {
   const out = await foundation.orchestrator.output();
 
-  if (out.hasSelected() && !out.selected() && !preludeLoaded.get()) {
-    await new Promise((resolve) => {
-      let resolved = false;
-
-      const stop = effect(() => {
-        if (resolved) {
-          stop();
-          return;
-        }
-
-        // Resolve once the selected output appears, or once the preludes have
-        // been inserted. The latter keeps a missing/broken output element from
-        // leaving the dashboard on its loading spinner forever.
-        if (out.selected() || preludeLoaded.get()) {
-          resolved = true;
-          resolve(null);
-        }
-      });
-    });
+  // Don't hand an output to the page until a stored selection has resolved to
+  // its output element. `waitForSelected` also settles when the selection is
+  // dropped as stale, so a bad selection can't block the page forever.
+  if (out.hasSelected() && !out.selected()) {
+    await out.waitForSelected();
   }
 
   return out;

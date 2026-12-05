@@ -894,6 +894,7 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
   loadSelected = async () => {
     const selectedOutput = await this.#findOutput(this.#selectedOutputId());
     this.#selected.value = selectedOutput;
+    this.#selectionChanged.value++;
 
     this.#scheduleStaleCheck();
   };

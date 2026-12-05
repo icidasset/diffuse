@@ -144,8 +144,14 @@ function _renderList(output, listEl) {
   const col = favouriteCol.concat(unfavouriteCol);
 
   const selected = output.selected();
-  const outputLabel = selected?.label ?? selected?.getAttribute?.("label") ??
-    "Local storage";
+  // While a stored selection exists but its output element hasn't resolved yet,
+  // show no label at all instead of flashing the fallback ("Local storage")
+  // and then switching to the real one.
+  const outputLabel = selected
+    ? selected.label ?? selected.getAttribute?.("label") ?? "Output"
+    : output.hasSelected()
+    ? null
+    : "Local storage";
 
   const filterBar = html`
     <div class="grid-filter">
@@ -201,9 +207,11 @@ function _renderList(output, listEl) {
 
       <div style="flex: 1"></div>
 
-      <span class="grid-filter--label grid-filter--label-output"
-      >Userdata from</span>
-      <span class="grid-filter--output">${outputLabel}</span>
+      ${outputLabel === null ? nothing : html`
+        <span class="grid-filter--label grid-filter--label-output"
+        >Userdata from</span>
+        <span class="grid-filter--output">${outputLabel}</span>
+      `}
     </div>
   `;
 
