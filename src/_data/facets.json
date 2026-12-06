@@ -352,7 +352,6 @@
     "title": "Notifications (OS)",
     "kind": "prelude",
     "category": "Miscellaneous",
-    "featured": true,
     "desc": "Send Diffuse notifications as operating system notifications."
   },
   {

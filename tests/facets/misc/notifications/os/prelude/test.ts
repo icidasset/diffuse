@@ -21,7 +21,7 @@ async function until(page, fn, timeout = 20_000) {
 }
 
 describe("facets/misc/notifications/os/prelude", () => {
-  it("is seeded disabled but loads when enabled", async () => {
+  it("loads when added from the catalogue", async () => {
     await using browser = await launch();
     const page = await browser.newPage("http://localhost:3000/dashboard/", {
       waitUntil: "load",
@@ -41,14 +41,13 @@ describe("facets/misc/notifications/os/prelude", () => {
         "facets/misc/notifications/os/prelude/index.tile",
       ]);
 
-      const disabledByDefault = facet.enabled === false;
+      await insertPreludes([facet]);
 
-      await insertPreludes([{ ...facet, enabled: true }]);
-
-      return { disabledByDefault };
+      return { enabled: facet.enabled };
     });
 
-    expect(inserted.disabledByDefault).toBe(true);
+    // Adding it from the catalogue yields an enabled prelude; it is not seeded.
+    expect(inserted.enabled).toBe(true);
 
     const ready = await until(
       page,
