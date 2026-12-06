@@ -328,3 +328,40 @@ async function fetchAndStore(request) {
 
   return response;
 }
+
+////////////////////////////////////////////
+// NOTIFICATIONS
+////////////////////////////////////////////
+
+self.addEventListener("notificationclick", (event) => {
+  const notificationEvent = /** @type {NotificationEvent} */ (event);
+  const notification = notificationEvent.notification;
+  notification.close();
+
+  const href = /** @type {{ href?: string } | undefined} */ (notification.data)
+    ?.href;
+  const target = href ? new URL(href, self.location.href).href : undefined;
+
+  notificationEvent.waitUntil(
+    (async () => {
+      const clients = await thyself.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+
+      for (const client of clients) {
+        if (!("focus" in client)) continue;
+
+        try {
+          await client.focus();
+          if (target) await client.navigate(target);
+          return;
+        } catch {
+          // Try the next client if this one can't be focused or navigated.
+        }
+      }
+
+      if (target) await thyself.clients.openWindow(target);
+    })(),
+  );
+});

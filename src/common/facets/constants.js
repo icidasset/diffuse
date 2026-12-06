@@ -32,11 +32,13 @@ export const PRELUDE_BASE = [
 export const PRELUDE_OTHER = [
   "facets/data/process-tracks/prelude/index.tile",
   "facets/misc/notifications/internal/prelude/index.tile",
+  "facets/misc/notifications/os/prelude/index.tile",
   "facets/misc/scrobble/index.tile",
   "facets/playback/auto-queue/prelude/index.tile",
 ]
 
 export const STARTING_SET_DISABLED = [
+  "facets/misc/notifications/os/prelude/index.tile",
   "facets/misc/scrobble/index.tile",
 ];
 

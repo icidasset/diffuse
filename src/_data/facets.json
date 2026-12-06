@@ -348,6 +348,14 @@
     "desc": "Show notifications inside Diffuse, such as scrobblers that need reconnecting."
   },
   {
+    "url": "facets/misc/notifications/os/prelude/index.tile",
+    "title": "Notifications (OS)",
+    "kind": "prelude",
+    "category": "Miscellaneous",
+    "featured": true,
+    "desc": "Send Diffuse notifications as operating system notifications."
+  },
+  {
     "url": "facets/setup/index.tile",
     "title": "Setup",
     "category": "Miscellaneous",
