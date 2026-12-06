@@ -20,7 +20,7 @@ async function until(page, fn, timeout = 20_000) {
   return false;
 }
 
-describe("facets/misc/notifications/prelude", () => {
+describe("facets/misc/notifications/internal/prelude", () => {
   it("renders and dismisses a notification", async () => {
     await using browser = await launch();
     const page = await browser.newPage("http://localhost:3000/dashboard/", {
