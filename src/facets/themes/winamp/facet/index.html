@@ -54,6 +54,24 @@
         ></dtw-winamp-track-details>
       </dtw-window>
 
+      <!-- 📁 -->
+      <dtw-window
+        id="explorer-window"
+        window-style="margin: 2px; height: 420px; width: 640px;"
+      >
+        <span slot="title-icon"
+          ><img src="images/icons/windows_98/directory_net_web-4.png" height="14"
+        /></span>
+        <span slot="title">File explorer</span>
+
+        <dtw-explorer
+          tracks-selector="do-scoped-tracks"
+          queue-engine-selector="de-queue"
+          sources-orchestrator-selector="do-sources"
+          output-selector="do-output"
+        ></dtw-explorer>
+      </dtw-window>
+
       <!-- ⚡️ -->
       <dtw-winamp
         controller-orchestrator-selector="do-controller"
@@ -104,6 +122,12 @@
     <a class="button desktop__item">
       <img src="images/icons/windows_98/directory_explorer-5.png" height="32" />
       <label for="browser-window">Browse collection</label>
+    </a>
+
+    <!-- EXPLORER -->
+    <a class="button desktop__item">
+      <img src="images/icons/windows_98/directory_net_web-4.png" height="32" />
+      <label for="explorer-window">File explorer</label>
     </a>
 
     <!-- ARTWORK -->

@@ -1,0 +1,400 @@
+:host {
+  color: var(--text-color);
+  display: flex;
+  flex-direction: column;
+  font-family: "Pixelated MS Sans Serif", Arial;
+  font-size: 11px;
+  height: 100%;
+  min-height: 0;
+
+  /* Don't inherit the surrounding text colour: inside the window's <dialog>
+     Firefox on Windows resolves the UA colour to the (white) OS window text
+     colour, leaving the menus and status bar unreadable. */
+}
+
+.explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/***********************************
+ * MENU BAR
+ * Based on https://github.com/jdan/98.css/pull/167
+ ***********************************/
+
+.menu-bar {
+  display: flex;
+  position: relative;
+  z-index: 10;
+}
+
+.menu-bar .menu-bar-item {
+  position: relative;
+}
+
+.menu-bar .menu-bar-item > button {
+  box-shadow: none;
+  min-height: 20px;
+  min-width: auto;
+  outline: none;
+  padding: 0 6px;
+}
+
+.menu-bar .menu-bar-item > button:active,
+.menu-bar .menu-bar-item.open > button {
+  box-shadow:
+    inset -1px -1px #fff,
+    inset 0px 0px #0a0a0a,
+    inset -1px -1px #dfdfdf,
+    inset 1px 1px grey;
+  text-shadow: 0 0 #222;
+}
+
+.menu-bar .menu-bar-item.open > .menu {
+  display: block;
+}
+
+ul.menu {
+  background: silver;
+  box-shadow:
+    inset -1px -1px #0a0a0a,
+    inset 1px 1px #dfdfdf,
+    inset -2px -2px grey,
+    inset 2px 2px #fff;
+  display: none;
+  left: 0;
+  list-style-type: none;
+  margin: 0;
+  min-width: 100px;
+  padding: 2px;
+  position: absolute;
+  top: 100%;
+  width: max-content;
+  z-index: 10;
+}
+
+ul.menu > li:not(.divider) {
+  cursor: default;
+  padding: 3px 20px;
+}
+
+ul.menu li:not(.disabled):not(.divider):hover {
+  background: var(--dialog-blue);
+  color: #fff;
+}
+
+ul.menu li.disabled {
+  color: var(--button-shadow);
+}
+
+ul.menu li.divider {
+  border-bottom: 1px solid #dfdfdf;
+  border-top: 1px solid grey;
+  margin: 2px;
+}
+
+ul.menu li > span {
+  float: right;
+  margin-left: 10px;
+}
+
+/***********************************
+ * TOOLBAR
+ ***********************************/
+
+.toolbar {
+  align-items: stretch;
+  display: flex;
+  gap: 1px;
+  padding: 2px 3px;
+}
+
+.tool-button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: var(--text-color);
+  display: flex;
+  flex-direction: column;
+  font-family: inherit;
+  font-size: 11px;
+  gap: 1px;
+  justify-content: center;
+  min-height: 0;
+  min-width: 44px;
+  padding: 2px 5px;
+  text-shadow: none;
+}
+
+.tool-button svg {
+  display: block;
+}
+
+.nav-icon {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.tool-button:disabled .nav-icon {
+  opacity: 0.35;
+}
+
+.tool-button:hover:not(:disabled) {
+  border-color:
+    var(--button-highlight) var(--button-shadow) var(--button-shadow)
+    var(--button-highlight);
+  box-shadow: none;
+}
+
+.tool-button:active:not(:disabled),
+.tool-button[aria-pressed="true"] {
+  border-color:
+    var(--button-shadow) var(--button-highlight) var(--button-highlight)
+    var(--button-shadow);
+  box-shadow: none;
+}
+
+.tool-button:disabled {
+  color: var(--button-shadow);
+}
+
+.toolbar-separator {
+  align-self: stretch;
+  border-left: 1px solid var(--button-shadow);
+  border-right: 1px solid var(--button-highlight);
+  margin: 1px 2px;
+}
+
+/***********************************
+ * ADDRESS BAR
+ ***********************************/
+
+.address-bar {
+  padding: 2px 4px;
+}
+
+.address-field {
+  align-items: center;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-height: 21px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px 4px;
+  white-space: nowrap;
+}
+
+.address-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/***********************************
+ * EXPLORER BODY
+ ***********************************/
+
+.explorer-body {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-height: 0;
+  padding: 2px;
+}
+
+.folders-pane {
+  display: flex;
+  flex: 0 0 var(--explorer-sidebar-width, 200px);
+  flex-direction: column;
+  max-width: calc(100% - 170px);
+  min-height: 0;
+  min-width: 120px;
+}
+
+.splitter {
+  cursor: col-resize;
+  flex: 0 0 4px;
+}
+
+.splitter:hover,
+.splitter:focus-visible {
+  background: var(--button-shadow);
+}
+
+.splitter:focus-visible {
+  outline: none;
+}
+
+.folders-header {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.folders-header img {
+  image-rendering: pixelated;
+}
+
+.folders-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.folders-scroll ul.tree-view {
+  box-sizing: border-box;
+  min-height: 100%;
+  min-width: 100%;
+  width: max-content;
+  user-select: none;
+}
+
+.contents-pane {
+  flex: 1;
+  min-width: 0;
+}
+
+.empty-folder {
+  color: var(--button-shadow);
+  padding: 16px;
+  text-align: center;
+}
+
+/***********************************
+ * FOLDER TREE
+ ***********************************/
+
+ul.tree-view summary a,
+ul.tree-view li > a {
+  align-items: center;
+  display: inline-flex;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+ul.tree-view a img {
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+}
+
+ul.tree-view a.current {
+  background: var(--dialog-blue);
+  color: #fff;
+}
+
+/***********************************
+ * LARGE ICONS
+ ***********************************/
+
+.icon-grid {
+  align-content: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px;
+}
+
+.icon-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #000;
+  display: flex;
+  flex-direction: column;
+  font-family: inherit;
+  font-size: 11px;
+  min-height: 0;
+  min-width: 0;
+  padding: 4px;
+  text-shadow: none;
+  width: 92px;
+}
+
+.icon-item img {
+  image-rendering: pixelated;
+}
+
+.icon-item:hover,
+.icon-item:active {
+  box-shadow: none;
+}
+
+.icon-label {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  display: -webkit-box;
+  line-clamp: 2;
+  line-height: 13px;
+  margin-top: 3px;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+  word-break: break-word;
+}
+
+.icon-item.selected .icon-label {
+  background: var(--dialog-blue);
+  color: #fff;
+  outline: 1px dotted #fff;
+  outline-offset: -1px;
+}
+
+.icon-item:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -2px;
+}
+
+/***********************************
+ * LIST
+ ***********************************/
+
+.list-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.list-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-table tbody td {
+  height: 16px;
+}
+
+.list-table tbody tr:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: -1px;
+}
+
+.name-cell {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name-cell img {
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+}
+
+.name-cell > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-bar-field {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
