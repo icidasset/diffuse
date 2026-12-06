@@ -3,10 +3,10 @@ import { expect } from "@std/expect";
 
 import { testWeb } from "@tests/common/index.ts";
 
-describe("components/output/bytes/wnfs", () => {
+describe("components/output/raw/firkin/encrypted/wnfs", () => {
   it("ready is false before a session exists", async () => {
     const result = await testWeb(async () => {
-      const mod = await import("~/components/output/bytes/wnfs/element.js");
+      const mod = await import("~/components/output/raw/firkin/encrypted/wnfs/element.js");
       const output = new mod.CLASS();
       document.body.append(output);
 
@@ -24,7 +24,7 @@ describe("components/output/bytes/wnfs", () => {
 
   it("signOut is safe when nothing was configured", async () => {
     const result = await testWeb(async () => {
-      const mod = await import("~/components/output/bytes/wnfs/element.js");
+      const mod = await import("~/components/output/raw/firkin/encrypted/wnfs/element.js");
       const output = new mod.CLASS();
       document.body.append(output);
 
@@ -91,7 +91,7 @@ describe("components/output/bytes/wnfs", () => {
 
   it("collections load as empty without a session", async () => {
     const result = await testWeb(async () => {
-      const mod = await import("~/components/output/bytes/wnfs/element.js");
+      const mod = await import("~/components/output/raw/firkin/encrypted/wnfs/element.js");
       const common = await import("~/common/output.js");
 
       const output = new mod.CLASS();

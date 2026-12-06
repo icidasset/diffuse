@@ -5,14 +5,14 @@ import { expect } from "@std/expect";
 
 import { testWeb } from "@tests/common/index.ts";
 
-describe("components/output/bytes/wnfs/files", () => {
+describe("components/output/raw/firkin/encrypted/wnfs/files", () => {
   it("stores bundles as files, preserves order, and reads legacy files", async () => {
     const result = await testWeb(async () => {
       const { FileSystem, Path } = await import(
-        "~/components/output/bytes/wnfs/root-tree.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/root-tree.js"
       );
       const { readCollection, writeCollection } = await import(
-        "~/components/output/bytes/wnfs/files.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/files.js"
       );
       const { byField, byUriScheme } = await import(
         "~/common/bundles.js"

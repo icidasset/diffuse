@@ -5,6 +5,10 @@
  * Firkin input/uploader components and lives in `~/common/firkin/session.js`.
  * The WNFS storage pointer (root CID + imported RSA-OAEP private key) is kept
  * here so a session refresh never has to re-derive the private key.
+ *
+ * Kept at the pre-move `…/bytes/wnfs` value on purpose: these keys address
+ * persisted local pointers, caches and blocks, so changing them would orphan
+ * existing users' data. The element now lives under `raw/firkin/encrypted`.
  */
 export const IDB_PREFIX = "diffuse/output/bytes/wnfs";
 /** IndexedDB key for the WNFS root pointer + imported exchange private key. */

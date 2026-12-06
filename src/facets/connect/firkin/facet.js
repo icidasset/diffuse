@@ -18,7 +18,7 @@ import foundation from "~/common/foundation.js";
 import { setup, waitForOutputOption } from "~/facets/connect/common.js";
 
 /**
- * @import {WnfsFirkinOutputElement} from "@specs/components/output/bytes/wnfs/types.d.ts"
+ * @import {WnfsFirkinOutputElement} from "@specs/components/output/raw/firkin/encrypted/wnfs/types.d.ts"
  */
 
 foundation.setup({ title: "Connect Firkin" });

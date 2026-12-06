@@ -5,11 +5,11 @@ import { expect } from "@std/expect";
 
 import { testWeb } from "@tests/common/index.ts";
 
-describe("components/output/bytes/wnfs/browser bundle", () => {
+describe("components/output/raw/firkin/encrypted/wnfs/browser bundle", () => {
   it("creates, writes and reloads a WNFS", async () => {
     const result = await testWeb(async () => {
       const { FileSystem, Path, WnfsFirkinRootTree } = await import(
-        "~/components/output/bytes/wnfs/root-tree.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/root-tree.js"
       );
 
       class MemoryBlockstore {

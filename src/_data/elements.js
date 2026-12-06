@@ -241,6 +241,12 @@ export default {
         "Keeps the browser/os media session in sync with queue and audio state. Adds handlers for previous, next, seek to, etc.",
     },
     {
+      url: "components/orchestrator/notifications/scrobbling/element.js",
+      title: "Notifications / Scrobbling",
+      desc:
+        "Watches the scrobbler configurator and adds a notification when a scrobbler needs to be reconnected.",
+    },
+    {
       url: "components/orchestrator/output/element.js",
       title: "Output",
       desc:
@@ -270,12 +276,6 @@ export default {
         "Connects the audio engine with a scrobbler element. Calls nowPlaying when a track starts playing and scrobble once the user has listened long enough.",
     },
     {
-      url: "components/orchestrator/notifications/scrobbling/element.js",
-      title: "Notifications / Scrobbling",
-      desc:
-        "Watches the scrobbler configurator and adds a notification when a scrobbler needs to be reconnected.",
-    },
-    {
       url: "components/orchestrator/sources/element.js",
       title: "Sources",
       desc:
@@ -291,22 +291,10 @@ export default {
 
   output: [
     {
-      url: "components/output/polymorphic/indexed-db/element.js",
-      title: "Polymorphic / IndexedDB",
-      desc:
-        "Stores output into the local indexedDB. Supports any type of data that indexedDB supports.",
-    },
-    {
       url: "components/output/bytes/dropbox/element.js",
       title: "Bytes / Dropbox",
       desc:
         "Store output data as raw bytes in the Dropbox app folder.",
-    },
-    {
-      url: "components/output/raw/firkin/encrypted/incremental-loro/element.js",
-      title: "Raw / Firkin / Encrypted / Incremental Loro",
-      desc:
-        "The complete Firkin userdata output: an append-only log of encrypted Loro changes on a Firkin instance. Each save appends only the changes since the log last saw them (a whole snapshot every 32 saves), entries are sealed per save, and per-device manifests are signed by the writer's session key.",
     },
     {
       url: "components/output/bytes/s3/element.js",
@@ -315,20 +303,32 @@ export default {
         "Store output data on AWS S3 or compatible services such as Cloudflare R2.",
     },
     {
-      url: "components/output/bytes/wnfs/element.js",
-      title: "Bytes / WNFS (Firkin)",
+      url: "components/output/polymorphic/indexed-db/element.js",
+      title: "Polymorphic / IndexedDB",
+      desc:
+        "Stores output into the local indexedDB. Supports any type of data that indexedDB supports.",
+    },
+    {
+      url: "components/output/raw/firkin/encrypted/incremental-loro/element.js",
+      title: "Raw / Firkin / Encrypted / Incremental Loro",
+      desc:
+        "The complete Firkin userdata output: an append-only log of encrypted Loro changes on a Firkin instance. Each save appends only the changes since the log last saw them (a whole snapshot every 32 saves), entries are sealed per save, and per-device manifests are signed by the writer's session key.",
+    },
+    {
+      url: "components/output/raw/firkin/encrypted/record-sync/element.js",
+      title: "Raw / Firkin / Encrypted / Record Sync",
+      desc:
+        "The Firkin userdata output backed by Record Sync: last-writer-wins records with tombstones, saved as patches (a full snapshot every 32 saves) to the same signed Firkin log. Sensitive fields are sealed per record before being stored and opened when read.",
+    },
+    {
+      url: "components/output/raw/firkin/encrypted/wnfs/element.js",
+      title: "Raw / Firkin / Encrypted / WNFS",
       desc:
         "Stores user data in a private WNFS on a Firkin instance, with all blocks held by the account. Playlist items and tracks are written as one file per bundle (per playlist or input source), so a save only rewrites the bundle that changed. Requires a passkey-backed Firkin account.",
     },
   ],
 
   supplements: [
-    {
-      url: "components/supplement/atproto-publish/element.js",
-      title: "Publish on the Atmosphere",
-      desc:
-        "Publishes playlist items, facets and collaborations to the user's AT Protocol account beside whichever output is selected. Owns the shared AT Protocol publish session and only writes changed records.",
-    },
     {
       url: "components/supplement/last.fm/element.js",
       title: "Last.fm Scrobbler",
@@ -338,6 +338,12 @@ export default {
       url: "components/supplement/listenbrainz/element.js",
       title: "ListenBrainz Scrobbler",
       desc: "Scrobbles track plays to ListenBrainz.",
+    },
+    {
+      url: "components/supplement/atproto-publish/element.js",
+      title: "Publish on the Atmosphere",
+      desc:
+        "Publishes playlist items, facets and collaborations to the user's AT Protocol account beside whichever output is selected. Owns the shared AT Protocol publish session and only writes changed records.",
     },
     {
       url: "components/supplement/rocksky/element.js",

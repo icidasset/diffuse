@@ -26,6 +26,7 @@ import * as _InputOpensubsonic from "./input/opensubsonic/element.js"
 import * as _InputS3 from "./input/s3/element.js"
 import * as _InputWebdav from "./input/webdav/element.js"
 import * as _MetadataAudioFile from "./metadata/audio-file/element.js"
+import * as _MetadataSpectrogram from "./metadata/spectrogram/element.js"
 import * as _OrchestratorArtwork from "./orchestrator/artwork/element.js"
 import * as _OrchestratorAutoQueue from "./orchestrator/auto-queue/element.js"
 import * as _OrchestratorController from "./orchestrator/controller/element.js"
@@ -40,10 +41,13 @@ import * as _OrchestratorQueueAudio from "./orchestrator/queue-audio/element.js"
 import * as _OrchestratorScopedTracks from "./orchestrator/scoped-tracks/element.js"
 import * as _OrchestratorScrobbleAudio from "./orchestrator/scrobble-audio/element.js"
 import * as _OrchestratorSources from "./orchestrator/sources/element.js"
+import * as _OrchestratorSpectrogramAudio from "./orchestrator/spectrogram-audio/element.js"
+import * as _OutputBytesDropbox from "./output/bytes/dropbox/element.js"
 import * as _OutputBytesS3 from "./output/bytes/s3/element.js"
-import * as _OutputBytesWnfs from "./output/bytes/wnfs/element.js"
 import * as _OutputPolymorphicIndexedDb from "./output/polymorphic/indexed-db/element.js"
 import * as _OutputRawFirkinEncryptedIncrementalLoro from "./output/raw/firkin/encrypted/incremental-loro/element.js"
+import * as _OutputRawFirkinEncryptedRecordSync from "./output/raw/firkin/encrypted/record-sync/element.js"
+import * as _OutputRawFirkinEncryptedWnfs from "./output/raw/firkin/encrypted/wnfs/element.js"
 import * as _SupplementAtprotoPublish from "./supplement/atproto-publish/element.js"
 import * as _SupplementLastFm from "./supplement/last.fm/element.js"
 import * as _SupplementListenbrainz from "./supplement/listenbrainz/element.js"
@@ -105,6 +109,7 @@ export const input = {
 
 export const metadata = {
   audioFile: _MetadataAudioFile,
+  spectrogram: _MetadataSpectrogram,
 }
 
 export const orchestrator = {
@@ -124,12 +129,13 @@ export const orchestrator = {
   scopedTracks: _OrchestratorScopedTracks,
   scrobbleAudio: _OrchestratorScrobbleAudio,
   sources: _OrchestratorSources,
+  spectrogramAudio: _OrchestratorSpectrogramAudio,
 }
 
 export const output = {
   bytes: {
+    dropbox: _OutputBytesDropbox,
     s3: _OutputBytesS3,
-    wnfs: _OutputBytesWnfs,
   },
   polymorphic: {
     indexedDb: _OutputPolymorphicIndexedDb,
@@ -138,6 +144,8 @@ export const output = {
     firkin: {
       encrypted: {
         incrementalLoro: _OutputRawFirkinEncryptedIncrementalLoro,
+        recordSync: _OutputRawFirkinEncryptedRecordSync,
+        wnfs: _OutputRawFirkinEncryptedWnfs,
       },
     },
   },

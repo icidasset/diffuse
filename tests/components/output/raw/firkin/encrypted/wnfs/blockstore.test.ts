@@ -5,11 +5,11 @@ import { expect } from "@std/expect";
 
 import { testWeb } from "@tests/common/index.ts";
 
-describe("components/output/bytes/wnfs/blockstore", () => {
+describe("components/output/raw/firkin/encrypted/wnfs/blockstore", () => {
   it("prefetches the DAG with /dag/pull before falling back to /blob", async () => {
     const result = await testWeb(async () => {
       const { FirkinBlockstore } = await import(
-        "~/components/output/bytes/wnfs/blockstore.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/blockstore.js"
       );
 
       const cid = "bafkreitestblock";
@@ -50,7 +50,7 @@ describe("components/output/bytes/wnfs/blockstore", () => {
   it("uploads dirty blocks with /dag/push using their real CIDs", async () => {
     const result = await testWeb(async () => {
       const { FirkinBlockstore } = await import(
-        "~/components/output/bytes/wnfs/blockstore.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/blockstore.js"
       );
 
       let pushed;
@@ -104,7 +104,7 @@ describe("components/output/bytes/wnfs/blockstore", () => {
   it("acts as the SDK's authenticated pull block cache", async () => {
     const result = await testWeb(async () => {
       const { FirkinBlockstore } = await import(
-        "~/components/output/bytes/wnfs/blockstore.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/blockstore.js"
       );
       const { Firkin, carFile, cidForBytes } = await import(
         "~/vendor/firkin/index.js"
@@ -160,7 +160,7 @@ describe("components/output/bytes/wnfs/blockstore", () => {
   it("persists blocks in IndexedDB across blockstore instances", async () => {
     const result = await testWeb(async () => {
       const { FirkinBlockstore } = await import(
-        "~/components/output/bytes/wnfs/blockstore.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/blockstore.js"
       );
 
       const cid = "bafkpersisted";

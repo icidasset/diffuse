@@ -5,7 +5,7 @@ import { CID } from "multiformats/cid";
 import { base64url } from "iso-base/rfc4648";
 import { FileSystem, Path } from "@wnfs-wg/nest";
 
-import { WnfsFirkinRootTree } from "~/components/output/bytes/wnfs/root-tree.js";
+import { WnfsFirkinRootTree } from "~/components/output/raw/firkin/encrypted/wnfs/root-tree.js";
 
 import type { Pair } from "interface-blockstore";
 
@@ -60,7 +60,7 @@ class MemoryBlockstore {
   }
 }
 
-describe("components/output/bytes/wnfs/root-tree", () => {
+describe("components/output/raw/firkin/encrypted/wnfs/root-tree", () => {
   it("writes a WNFS that can be read back with only supported codecs", async () => {
     const blockstore = new MemoryBlockstore();
 

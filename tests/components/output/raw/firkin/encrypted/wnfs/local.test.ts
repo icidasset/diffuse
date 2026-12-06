@@ -5,14 +5,14 @@ import { expect } from "@std/expect";
 
 import { testWeb } from "@tests/common/index.ts";
 
-describe("components/output/bytes/wnfs/local", () => {
+describe("components/output/raw/firkin/encrypted/wnfs/local", () => {
   it("reads collections through the default output", async () => {
     const result = await testWeb(async () => {
       const { CLASS: Orchestrator } = await import(
         "~/components/orchestrator/output/element.js"
       );
       const { readLocalCollection } = await import(
-        "~/components/output/bytes/wnfs/local.js"
+        "~/components/output/raw/firkin/encrypted/wnfs/local.js"
       );
 
       const orchestrator = new Orchestrator();

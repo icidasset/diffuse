@@ -50,7 +50,7 @@ function wnfsFirkin(output) {
   // example because a stale service-worker cache is serving an old WASM chunk —
   // an undefined `dob-wnfs-firkin` element would otherwise make the output
   // configurator wait on `customElements.whenDefined()` forever.
-  import("~/components/output/bytes/wnfs/element.js")
+  import("~/components/output/raw/firkin/encrypted/wnfs/element.js")
     .then(() => {
       if (output.root().querySelector(`#${id}`)) return;
 

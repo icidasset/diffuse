@@ -225,6 +225,20 @@
     "desc": "A recreation of the click-wheel iPod UI. Spin the wheel to scroll, tap the ring for menu / prev / next / play, and press the centre button to select. Alternatively, use your keyboard arrow keys."
   },
   {
+    "url": "facets/misc/notifications/internal/prelude/index.tile",
+    "title": "Notifications (Internal)",
+    "kind": "prelude",
+    "category": "Miscellaneous",
+    "desc": "Show notifications inside Diffuse, such as scrobblers that need reconnecting."
+  },
+  {
+    "url": "facets/misc/notifications/os/prelude/index.tile",
+    "title": "Notifications (OS)",
+    "kind": "prelude",
+    "category": "Miscellaneous",
+    "desc": "Send Diffuse notifications as operating system notifications."
+  },
+  {
     "url": "facets/data/firkin-loro/index.tile",
     "title": "Output / Firkin + Loro + Encryption",
     "kind": "prelude",
@@ -339,20 +353,6 @@
     "title": "Scrobble / Teal.fm",
     "category": "Scrobble",
     "desc": "Connect to Teal.fm to setup the Teal.fm scrobbler."
-  },
-  {
-    "url": "facets/misc/notifications/internal/prelude/index.tile",
-    "title": "Notifications (Internal)",
-    "kind": "prelude",
-    "category": "Miscellaneous",
-    "desc": "Show notifications inside Diffuse, such as scrobblers that need reconnecting."
-  },
-  {
-    "url": "facets/misc/notifications/os/prelude/index.tile",
-    "title": "Notifications (OS)",
-    "kind": "prelude",
-    "category": "Miscellaneous",
-    "desc": "Send Diffuse notifications as operating system notifications."
   },
   {
     "url": "facets/setup/index.tile",
