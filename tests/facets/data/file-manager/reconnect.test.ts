@@ -98,6 +98,26 @@ const until = async (fn, ms = 20_000) => {
 };
 
 /**
+ * Wait until the loader has handed over to the final facet document. Checking
+ * only for a selector can succeed in the throwaway loader context, after which
+ * every later `page.evaluate` lands in a replaced document.
+ */
+const waitForPage = (page) =>
+  until(async () => {
+    try {
+      return await page.evaluate(() => {
+        const container = document.querySelector("#container");
+
+        return Boolean(document.querySelector("#upload-btn")) &&
+          Boolean(document.querySelector("#remote-list")) &&
+          container?.classList.contains("has-loaded") === true;
+      });
+    } catch {
+      return false;
+    }
+  });
+
+/**
  * Open the file manager's upload menu and the WebDAV connect dialog.
  *
  * @param {string} [source] - "new" to connect a new source, otherwise an
@@ -191,14 +211,14 @@ async function seedFirkinSource() {
   const now = new Date().toISOString();
 
   await output.tracks.save([
-    ...tracks.filter((track) => track.uri !== "firkin://me"),
+    ...tracks.filter((track) => track.uri !== "firkin://firkin.test"),
     {
       $type: "sh.diffuse.output.track",
       id: "firkin-source",
       createdAt: now,
       updatedAt: now,
       kind: "placeholder",
-      uri: "firkin://me",
+      uri: "firkin://firkin.test",
     },
   ]);
 }
@@ -208,6 +228,52 @@ async function hasFirkinSource() {
   const { default: foundation } = await import("~/common/foundation.js");
   const sources = await foundation.orchestrator.sources();
   return (sources.sources().firkin ?? []).length > 0;
+}
+
+/**
+ * Open the Firkin dialog with no stored source and submit it. Without a Firkin
+ * session the uploader cannot mint the account source, so the dialog must
+ * explain that instead of the File Manager claiming no source is connected.
+ */
+async function tryFirkinSource() {
+  const wait = async (fn, ms = 20_000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const value = fn();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return fn();
+  };
+
+  const menu = await wait(() => document.querySelector("#upload-menu"));
+  menu.showPopover?.();
+  document.querySelector("#upload-btn").click();
+  await wait(() => document.querySelector("#upload-menu button"));
+
+  const firkin = [...document.querySelectorAll("#upload-menu button")].find(
+    (button) => button.textContent.includes("Firkin"),
+  );
+  firkin.click();
+
+  await wait(() => document.querySelector("#connect-source-dialog")?.open);
+
+  const submit = document.querySelector("#connect-source-submit-btn");
+  const caption = document.querySelector("#connect-source-caption");
+  const existing = document.querySelector("#connect-source-existing");
+
+  const submitHidden = submit?.hidden ?? null;
+  const captionHidden = caption?.hidden ?? null;
+  const existingHidden = existing?.hidden ?? null;
+
+  submit?.click();
+
+  const error = await wait(() => {
+    const el = document.querySelector("#connect-source-error");
+    return el && !el.hidden ? el.textContent : null;
+  }, 5_000);
+
+  return { submitHidden, captionHidden, existingHidden, error };
 }
 
 /** Open the Firkin dialog and report how it offers destinations. */
@@ -257,18 +323,7 @@ describe("facets/data/file-manager", () => {
     const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
 
     try {
-      // The loader replaces the document while materialising the tile; retry
-      // until the facet is actually rendered in the live context.
-      await until(async () => {
-        try {
-          return await page.evaluate(() =>
-            Boolean(document.querySelector("#upload-btn")) &&
-            Boolean(document.querySelector("#remote-list"))
-          );
-        } catch {
-          return false;
-        }
-      });
+      await waitForPage(page);
 
       // --- Connect a new WebDAV source ---------------------------------
       expect(await page.evaluate(openWebdavDialog, { args: ["new"] })).toBe(
@@ -327,15 +382,7 @@ describe("facets/data/file-manager", () => {
     const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
 
     try {
-      await until(async () => {
-        try {
-          return await page.evaluate(() =>
-            Boolean(document.querySelector("#upload-btn"))
-          );
-        } catch {
-          return false;
-        }
-      });
+      await waitForPage(page);
 
       // Two independent WebDAV sources.
       await page.evaluate(openWebdavDialog, { args: ["new"] });
@@ -396,15 +443,7 @@ describe("facets/data/file-manager", () => {
     const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
 
     try {
-      await until(async () => {
-        try {
-          return await page.evaluate(() =>
-            Boolean(document.querySelector("#upload-btn"))
-          );
-        } catch {
-          return false;
-        }
-      });
+      await waitForPage(page);
 
       await page.evaluate(seedFirkinSource);
       await until(() => page.evaluate(hasFirkinSource));
@@ -415,6 +454,78 @@ describe("facets/data/file-manager", () => {
       expect(dialog.offersNewSource).toBe(false);
       expect(dialog.captionHidden).toBe(true);
       expect(dialog.submitHidden).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("offers the Firkin account as a source when none is stored", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      const dialog = await page.evaluate(tryFirkinSource);
+
+      // The dialog is usable without a stored placeholder; without a session
+      // the uploader reports what to do instead of failing silently.
+      expect(dialog.existingHidden).toBe(true);
+      expect(dialog.captionHidden).toBe(false);
+      expect(dialog.submitHidden).toBe(false);
+      expect(dialog.error).toContain("Firkin is not connected");
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("shows synced track tags instead of the CID", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      await page.evaluate(async () => {
+        const { cidForBytes } = await import("~/vendor/firkin/index.js");
+        const { buildBlobURI } = await import("~/common/firkin/files.js");
+        const { default: foundation } = await import("~/common/foundation.js");
+        const Output = await import("~/common/output.js");
+        const { set } = await import("idb-keyval");
+
+        const output = await foundation.orchestrator.output();
+        const tracks = await Output.data(output.tracks);
+        const cid = cidForBytes(new Uint8Array([7]), { codec: 0x55 });
+        const uri = buildBlobURI({
+          host: "firkin.test",
+          cid,
+          name: "cloud.mp3",
+        });
+
+        await output.tracks.save([
+          ...tracks.filter((track) => track.id !== "tagged"),
+          {
+            $type: "sh.diffuse.output.track",
+            id: "tagged",
+            uri,
+            tags: { artist: "Artist", title: "Title" },
+          },
+        ]);
+
+        await set("file-manager:sync-scheme", "firkin");
+        location.reload();
+      }).catch(() => {
+        // The reload tears down the evaluation context.
+      });
+
+      await waitForPage(page);
+
+      const names = await until(async () => {
+        const value = await page.evaluate(remoteNames);
+        return value.includes("Artist - Title") ? value : undefined;
+      });
+
+      expect(names).toContain("Artist - Title");
     } finally {
       await page.close();
     }

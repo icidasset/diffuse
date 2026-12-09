@@ -8,8 +8,8 @@ import {
   SCHEME as SCHEME_EPHEMERAL_CACHE,
 } from "~/components/input/ephemeral-cache/constants.js";
 import {
+  parseBlobURI,
   SCHEME as SCHEME_FIRKIN,
-  SOURCE_URI as FIRKIN_SOURCE_URI,
 } from "~/common/firkin/files.js";
 import { isAudioFile } from "~/components/input/common.js";
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
@@ -418,7 +418,7 @@ stopSyncBtn?.addEventListener("click", () => stopSyncing());
  * @typedef {{
  *   scheme: string;
  *   fields: ConnectField[];
- *   build: (values: Record<string, string>) => string;
+ *   build?: (values: Record<string, string>) => string;
  *   caption: string;
  *   unavailable?: string | TemplateResult;
  *   isSyncTarget?: (uri: string) => boolean;
@@ -520,27 +520,13 @@ const CONNECT_CONFIGS = {
 
     fields: [],
 
-    build: () => FIRKIN_SOURCE_URI,
-
     caption:
       "Uses the Firkin account you're signed in to. Uploaded files are stored as Firkin blobs and listed from its registry.",
-
-    unavailable: html`
-      Not connected to a Firkin instance. Sign in on the
-      <a href="l/?path=${
-        encodeURIComponent("facets/connect/firkin/index.tile")
-      }">Connect → Firkin</a>
-      interface first, then set up syncing again.
-    `,
 
     sourceParts: () => ({
       name: "Firkin",
       detail: "Firkin blobs + registry pointers",
     }),
-
-    // Generic CID-addressed sources are read-only; only the account library
-    // is an upload destination.
-    isSyncTarget: (uri) => uri === FIRKIN_SOURCE_URI,
   },
 };
 
@@ -626,7 +612,11 @@ function openConnectSourceDialog(config) {
 
   // Destinations already connected for this scheme.
   const sources = (sourcesOrchestrator.sources()[config.scheme] ?? [])
-    .filter((source) => config.isSyncTarget?.(source.uri) ?? true);
+    .filter((source) =>
+      source.canSync !== undefined
+        ? source.canSync
+        : config.isSyncTarget?.(source.uri) ?? true
+    );
   const existing = sources.map((source) => ({
     ...source,
     ...config.sourceParts(source.uri),
@@ -635,7 +625,9 @@ function openConnectSourceDialog(config) {
 
   const hasFields = config.fields.length > 0;
   // With no fields and an existing source there is nothing new to connect; the
-  // Connect button would just re-add the same source.
+  // Connect button would just re-add the same source. A fieldless config can
+  // still create a source through its uploader (Firkin uses the signed-in
+  // account), so an empty list keeps the button available.
   const canConnectNew = hasFields || existing.length === 0;
 
   connectSourceExistingEl.hidden = existing.length === 0;
@@ -769,7 +761,24 @@ connectSourceForm?.addEventListener("submit", async (e) => {
   }
 
   try {
-    const uri = config.build(values);
+    /** @type {Track | undefined} */
+    let sourceTrack;
+
+    /** @type {string} */
+    let uri;
+
+    if (config.build) {
+      uri = config.build(values);
+    } else {
+      // The uploader owns the source (Firkin's account session); it returns
+      // the placeholder track the File Manager should store.
+      sourceTrack = await uploadConfigurator.createSource({
+        scheme: config.scheme,
+        refreshToken: "",
+        directoryPath: "/",
+      });
+      uri = sourceTrack.uri;
+    }
 
     // Verify the new source is reachable before saving it — a typo'd secret
     // key or missing CORS config shouldn't create a junk source.
@@ -785,7 +794,7 @@ connectSourceForm?.addEventListener("submit", async (e) => {
     // Add the source, the same way the Connect page does.
     const now = new Date().toISOString();
     /** @type {Track} */
-    const placeholderTrack = {
+    const placeholderTrack = sourceTrack ?? {
       $type: "sh.diffuse.output.track",
       id: TID.now(),
       createdAt: now,
@@ -885,6 +894,7 @@ await (async () => {
       }
     }),
   );
+
   namesVersion.value++;
 })();
 
@@ -932,9 +942,9 @@ effect(() => {
   );
 
   // Remote tracks: tracks from the selected upload method's input only.
-  // When no upload method is selected, no remote tracks are shown. The cloud
-  // file is named `<CID>.<ext>`, so we look up the original filename via the
-  // CID to show "Artist - Title", falling back to the cloud filename.
+  // When no upload method is selected, no remote tracks are shown. Prefer the
+  // synced tags (artist/title) so every device shows the same track name;
+  // fall back to the local CID → filename map, then the URI name.
   const scheme = syncScheme.get();
   const remoteEntries = scheme
     ? tracks
@@ -946,8 +956,15 @@ effect(() => {
       .map((t) => {
         const cid = cidFromUri(t.uri);
         const original = cidNames.get(cid);
+        const title = t.tags?.title;
+        const artist = t.tags?.artist ??
+          (t.tags?.artists?.length ? t.tags.artists.join(", ") : undefined);
+        const tagsLabel = title || artist
+          ? [artist, title].filter(Boolean).join(" - ")
+          : undefined;
+
         return {
-          label: original ? stemOf(original) : trackLabel(t.uri),
+          label: tagsLabel ?? (original ? stemOf(original) : trackLabel(t.uri)),
           cid,
           uri: t.uri,
         };
@@ -1094,6 +1111,12 @@ processBtn?.addEventListener("click", async () => {
  * @returns {string}
  */
 function trackLabel(uri) {
+  const query = uri.indexOf("?");
+  if (query >= 0) {
+    const name = new URLSearchParams(uri.slice(query)).get("name");
+    if (name) return name;
+  }
+
   const withoutQuery = uri.split("?")[0];
   const parts = withoutQuery.split("/");
   const last = parts[parts.length - 1];
@@ -1137,6 +1160,10 @@ function stemOf(name) {
  * @returns {string}
  */
 function cidFromUri(uri) {
+  // Firkin account files and generic blobs are CID-addressed directly.
+  const blob = parseBlobURI(uri);
+  if (blob) return blob.cid;
+
   const schemeSep = uri.indexOf("://");
   if (schemeSep < 0) return "";
   const rest = uri.slice(schemeSep + 3).split("?")[0];
@@ -1155,7 +1182,7 @@ function cidFromUri(uri) {
 function enabledSourceUri(scheme) {
   const sourcesRecord = sourcesOrchestrator.sources();
   const sources = (sourcesRecord[scheme] ?? []).filter(
-    (s) => !sourcesOrchestrator.isDisabled(s.uri),
+    (s) => s.canSync !== false && !sourcesOrchestrator.isDisabled(s.uri),
   );
   return sources.length > 0 ? sources[0].uri : null;
 }
@@ -1513,7 +1540,9 @@ async function startUpload(scheme, uploadElement) {
   }
 
   const sourcesRecord = sourcesOrchestrator.sources();
-  const allSources = sourcesRecord[scheme] ?? [];
+  const allSources = (sourcesRecord[scheme] ?? []).filter(
+    (source) => source.canSync !== false,
+  );
   const enabledSources = allSources.filter(
     (s) => !sourcesOrchestrator.isDisabled(s.uri),
   );

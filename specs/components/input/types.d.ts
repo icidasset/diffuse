@@ -67,4 +67,14 @@ export type ResolveUriAsStream = {
   duration?: number;
 };
 
-export type Source = { label: string; uri: string };
+export type Source = {
+  label: string;
+  uri: string;
+
+  /**
+   * Whether the source can be used as an upload destination. Inputs that can
+   * distinguish an account source from read-only external sources set this;
+   * when omitted, consumers fall back to their own source matching.
+   */
+  canSync?: boolean;
+};

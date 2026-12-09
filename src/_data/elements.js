@@ -140,7 +140,7 @@ export default {
       url: "components/input/firkin/element.js",
       title: "Firkin",
       desc:
-        "Firkin account files plus generic CID-addressed blobs. Generic blobs resolve anonymously via RASL by default; a read token in the URI opts into authenticated access.",
+        "Firkin account files plus generic CID-addressed blobs. Account files are listed from the registry and addressed by CID, so shared libraries can play them. Blobs resolve anonymously via RASL by default; a read token in the URI opts into authenticated access.",
     },
     {
       url: "components/input/https/element.js",

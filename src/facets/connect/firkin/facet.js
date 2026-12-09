@@ -9,16 +9,22 @@ import {
   signOutAccount,
   UnregisteredAccountError,
 } from "~/common/firkin/account.js";
-import { SOURCE_URI } from "~/common/firkin/files.js";
+import {
+  accountSourceURI,
+  hostFromApiBase,
+  parseBlobURI,
+} from "~/common/firkin/files.js";
 import { FIRKIN_METHODS } from "~/common/firkin/methods.js";
 import { fieldKey, outputKey } from "~/common/firkin/output-key.js";
 import { effect, signal } from "~/common/signal.js";
 import foundation from "~/common/foundation.js";
 
-import { setup, waitForOutputOption } from "~/facets/connect/common.js";
+import { setup, waitForOutputOption, waitForOutputReady } from "~/facets/connect/common.js";
 
 /**
  * @import {WnfsFirkinOutputElement} from "@specs/components/output/raw/firkin/encrypted/wnfs/types.d.ts"
+ * @import {OutputOption} from "@specs/components/configurator/output/types.d.ts"
+ * @import {FirkinMethod} from "~/common/firkin/methods.js"
  */
 
 foundation.setup({ title: "Connect Firkin" });
@@ -50,7 +56,10 @@ await customElements.whenDefined(outputOrchestrator.localName);
 // page is still useful for signing in and for adding the input.
 const OUTPUT_OPTION_WAIT_MS = 2_500;
 
-/** @type {Map<string, { id: string }>} */
+/** A first-time Firkin setup can be slow; wait well past the disconnect grace. */
+const OUTPUT_READY_TIMEOUT_MS = 120_000;
+
+/** @type {Map<string, OutputOption>} */
 const firkinOptions = new Map();
 
 await Promise.all(
@@ -112,11 +121,72 @@ function chosenMethod() {
 }
 
 /**
- * @param {import("~/common/firkin/methods.js").FirkinMethod} method
+ * Load the output module so its option element can report readiness before the
+ * configurator selects it. The feature facets load theirs lazily when the
+ * option is activated; the connect flow needs it one step earlier.
+ *
+ * @param {FirkinMethod} method
+ * @param {Element} element
  */
-function selectMethod(method) {
+async function loadMethodElement(method, element) {
+  switch (method.kind) {
+    case "loro":
+      await import(
+        "~/components/output/raw/firkin/encrypted/incremental-loro/element.js"
+      );
+      break;
+    case "record-sync":
+      await import(
+        "~/components/output/raw/firkin/encrypted/record-sync/element.js"
+      );
+      break;
+    case "wnfs":
+      await import(
+        "~/components/output/raw/firkin/encrypted/wnfs/element.js"
+      );
+      break;
+  }
+
+  await customElements.whenDefined(element.localName);
+}
+
+/** @param {string} label */
+function setSubmitLabel(label) {
+  const dialog = document.querySelector("#connect-dialog");
+  if (!(dialog instanceof HTMLDialogElement) || !dialog.open) return;
+
+  const submit = document.querySelector("#connect-submit-btn");
+  if (submit instanceof HTMLElement) submit.textContent = label;
+}
+
+/**
+ * Select a Firkin output once it is usable.
+ *
+ * Selecting before `ready` starts the output configurator's disconnect grace
+ * timer. A first-time Firkin setup (worker, session check, key propagation)
+ * can exceed that grace, which deselects the output and makes the connect
+ * button reappear. Waiting here means the selection only happens when the
+ * output can actually be used.
+ *
+ * @param {FirkinMethod} method
+ */
+async function selectMethod(method) {
   const option = firkinOptions.get(method.id);
   if (!option) throw new Error(`${method.label} is not available`);
+
+  /** @type {any} */
+  const output = option.element;
+
+  if (typeof output.ready !== "function") {
+    await loadMethodElement(method, output);
+  }
+
+  // An option that still exposes no readiness is selected directly; the
+  // configurator treats it as ready as well.
+  if (typeof output.ready === "function" && !output.ready()) {
+    setSubmitLabel("Setting up …");
+    await waitForOutputReady(output, OUTPUT_READY_TIMEOUT_MS, method.label);
+  }
 
   return outputOrchestrator.select(option.id);
 }
@@ -209,7 +279,15 @@ const { setItems, setError, setDialogError } = setup({
 
   // Already signed in and the output is configured: just make it active.
   onOutputActivate: async () => {
-    await selectMethod(chosenMethod());
+    try {
+      await selectMethod(chosenMethod());
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not activate the Firkin output.",
+      );
+    }
   },
 });
 
@@ -250,16 +328,22 @@ dialog?.addEventListener("close", () => {
 ////////////////////////////////////////////
 
 /**
- * Whether one of this account's sources is in the collection. The Firkin input
- * resolves `firkin://me` into `firkin://me/files/...` tracks, so both count.
+ * Whether this account's host-addressed source is in the collection. The
+ * input resolves that source into CID-addressed blob tracks on the same host.
  */
 function hasInputSource() {
+  const current = account.get();
+  if (!current) return false;
+
   const collection = outputOrchestrator.tracks.collection();
   if (collection.state !== "loaded") return false;
 
+  const host = hostFromApiBase(current.apiBase);
+  const source = accountSourceURI(current.apiBase);
+
   return collection.data.some((track) =>
     typeof track.uri === "string" &&
-    (track.uri === SOURCE_URI || track.uri.startsWith(`${SOURCE_URI}/`))
+    (track.uri === source || parseBlobURI(track.uri)?.host === host)
   );
 }
 
@@ -370,11 +454,14 @@ async function addFirkin(mode) {
 /**
  * Add the account's files as an audio source.
  *
- * The input element resolves `firkin://me` into the account's file registry, so
- * a single placeholder track is enough to make them appear.
+ * The input resolves the host-addressed source into the account's CID-addressed
+ * file tracks, so a single placeholder is enough to make them appear.
  */
 async function addInput() {
   if (hasInputSource()) return;
+
+  const current = account.get();
+  if (!current) return;
 
   const collection = outputOrchestrator.tracks.collection();
   const existing = collection.state === "loaded" ? collection.data : [];
@@ -388,7 +475,7 @@ async function addInput() {
       createdAt: now,
       updatedAt: now,
       kind: "placeholder",
-      uri: SOURCE_URI,
+      uri: accountSourceURI(current.apiBase),
     },
   ]);
 }

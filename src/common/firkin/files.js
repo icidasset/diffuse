@@ -8,9 +8,12 @@ import { CID } from "multiformats/cid";
  * Files stored on Firkin, listed from the account's namespaced registry, plus
  * generic CID-addressed blobs.
  *
- * Account files are raw Firkin blobs; the registry name is a hex-encoded
- * file name (Firkin registry names reject spaces and several other filename
- * characters) pointing at its CID.
+ * Account files are raw Firkin blobs registered under a hex-encoded file name.
+ * Their tracks use the generic CID-addressed form with the file name in the
+ * path (`firkin://<host>/blob/<cid>/<name>`), so any account can resolve them
+ * when the instance serves RASL (or the URI carries a read token) — not just
+ * the owner whose session can read the registry. The registry remains the
+ * account-side index used for listing, upload and delete.
  *
  * Generic blobs use `firkin://<host>/blob/<cid>` and resolve anonymously via
  * RASL (`https://<host>/.well-known/rasl/<cid>`) by default; the instance must
@@ -26,11 +29,42 @@ const BLOB_DIR = "blob";
 /** URI scheme for files stored on Firkin. */
 export const SCHEME = "firkin";
 
-/** The single URI representing the current Firkin account. */
-export const SOURCE_URI = `${SCHEME}://me`;
+/**
+ * The host authority of a Firkin API base.
+ *
+ * @param {string} apiBase
+ */
+export function hostFromApiBase(apiBase) {
+  return new URL(apiBase).host;
+}
 
-/** Path segment used in file URIs (user-facing). */
-export const URI_DIR = "files";
+/**
+ * The source URI for the account on a Firkin instance.
+ *
+ * The host makes the source meaningful to every device and to other members
+ * of a shared library.
+ *
+ * @param {string} apiBase
+ */
+export function accountSourceURI(apiBase) {
+  return `${SCHEME}://${hostFromApiBase(apiBase)}`;
+}
+
+/**
+ * Parse a host-only source URI (`firkin://<host>`).
+ *
+ * @param {string} uri
+ * @returns {{ host: string } | null}
+ */
+export function parseSourceURI(uri) {
+  const match = /^firkin:\/\/([^/?#]+)\/?$/.exec(uri);
+  if (!match) return null;
+
+  const host = match[1];
+  if (!host || host === "me" || /\s/.test(host)) return null;
+
+  return { host };
+}
 
 /** Registry namespace holding `encoded-file-name → blob CID`. */
 export const FILES_NAMESPACE = "diffuse.files";
@@ -95,15 +129,6 @@ export function decodeFileName(encoded) {
 }
 
 /**
- * URI of a file inside the Firkin account.
- *
- * @param {string} name
- */
-export function buildURI(name) {
-  return `${SOURCE_URI}/${URI_DIR}/${encodeURIComponent(name)}`;
-}
-
-/**
  * @typedef {Object} BlobURI
  * @property {string} host - Firkin API host (and optional port).
  * @property {string} cid
@@ -114,20 +139,43 @@ export function buildURI(name) {
 /**
  * Build a generic CID-addressed blob URI.
  *
+ * The display name goes in the path, keeping the query for read tokens only.
+ * That leaves the source identity (`scheme://authority?query`) constant for
+ * every account file, so the file manager can scope listings and deletes to
+ * the account source again.
+ *
  * @param {{ host: string; cid: string; name?: string; token?: string }} blob
  */
 export function buildBlobURI({ host, cid, name, token }) {
   const params = new URLSearchParams();
-  if (name && name !== cid) params.set("name", name);
   if (token) params.set("token", token);
 
+  const path = name && name !== cid
+    ? `${BLOB_DIR}/${cid}/${encodeURIComponent(name)}`
+    : `${BLOB_DIR}/${cid}`;
   const query = params.toString();
-  return `firkin://${host}/${BLOB_DIR}/${cid}${query ? `?${query}` : ""}`;
+
+  return `${SCHEME}://${host}/${path}${query ? `?${query}` : ""}`;
 }
 
 /**
- * Parse a generic `firkin://<host>/blob/<cid>` URI. Returns null for account
- * file URIs, other schemes, and malformed CIDs.
+ * URI for a file in the account, addressed by its blob CID.
+ *
+ * Because the CID is the address, the track resolves through RASL (or an
+ * embedded read token) instead of the owner's registry session. That is what
+ * lets the whole space play an account file.
+ *
+ * @param {string} apiBase
+ * @param {{ cid: string; name: string }} file
+ */
+export function buildFileURI(apiBase, { cid, name }) {
+  return buildBlobURI({ host: hostFromApiBase(apiBase), cid, name });
+}
+
+/**
+ * Parse a generic `firkin://<host>/blob/<cid>[/<name>]` URI. The display name
+ * may be a path segment or a legacy `?name=` parameter. Returns null for other
+ * schemes and malformed CIDs.
  *
  * @param {string} uri
  * @returns {BlobURI | null}
@@ -136,7 +184,8 @@ export function parseBlobURI(uri) {
   // Parse the authority/path ourselves: browsers and Deno disagree on how
   // `new URL` handles the authority of a non-special scheme like `firkin:`.
   const match =
-    /^firkin:\/\/([^/?#]+)\/blob\/([^/?#]+)(?:\?([^#]*))?(?:#.*)?$/.exec(uri);
+    /^firkin:\/\/([^/?#]+)\/blob\/([^/?#]+)(?:\/([^/?#]+))?(?:\?([^#]*))?(?:#.*)?$/
+      .exec(uri);
   if (!match) return null;
 
   const host = match[1];
@@ -149,12 +198,23 @@ export function parseBlobURI(uri) {
     return null;
   }
 
-  const params = new URLSearchParams(match[3] ?? "");
+  const params = new URLSearchParams(match[4] ?? "");
+
+  /** @type {string} */
+  let name = params.get("name") || cid;
+
+  if (match[3]) {
+    try {
+      name = decodeURIComponent(match[3]);
+    } catch {
+      // Keep the CID when the path segment is not valid percent-encoding.
+    }
+  }
 
   return {
     host,
     cid,
-    name: params.get("name") || cid,
+    name,
     token: params.get("token") || undefined,
   };
 }
@@ -178,25 +238,6 @@ export function blobURL(blob) {
   }
 
   return `${origin}/.well-known/rasl/${blob.cid}`;
-}
-
-/**
- * @param {string} uri
- * @returns {{ name: string } | null}
- */
-export function parseURI(uri) {
-  const prefix = `${SOURCE_URI}/`;
-  if (!uri.startsWith(prefix)) return null;
-
-  const segments = uri.slice(prefix.length).split("/");
-  if (segments[0] !== URI_DIR || segments.length !== 2) return null;
-
-  try {
-    const name = decodeURIComponent(segments[1]);
-    return name.length > 0 ? { name } : null;
-  } catch {
-    return null;
-  }
 }
 
 /** @type {Record<string, string>} */

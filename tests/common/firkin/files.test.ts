@@ -5,23 +5,23 @@ import { expect } from "@std/expect";
 
 import { cidForBytes } from "~/vendor/firkin/index.js";
 import {
+  accountSourceURI,
   blobURL,
   buildBlobURI,
-  buildURI,
+  buildFileURI,
   decodeFileName,
   deleteFile,
   encodeFileName,
   FILES_NAMESPACE,
   fileURL,
   getFile,
+  hostFromApiBase,
   listFiles,
   mimeType,
   parseBlobURI,
-  parseURI,
+  parseSourceURI,
   readFile,
   safeFileName,
-  SCHEME,
-  SOURCE_URI,
   uploadFile,
 } from "~/common/firkin/files.js";
 
@@ -88,19 +88,6 @@ function fakeClient(initial = {}) {
 }
 
 describe("common/firkin/files", () => {
-  it("builds and parses file URIs", () => {
-    expect(SCHEME).toBe("firkin");
-    expect(SOURCE_URI).toBe("firkin://me");
-
-    const uri = buildURI("Artist - Title.mp3");
-    expect(uri).toBe("firkin://me/files/Artist%20-%20Title.mp3");
-    expect(parseURI(uri)).toEqual({ name: "Artist - Title.mp3" });
-
-    expect(parseURI("firkin://me/other/x.mp3")).toBeNull();
-    expect(parseURI("firkin://me/files/a/b.mp3")).toBeNull();
-    expect(parseURI("firkin://me/files/%E0%A4%A")).toBeNull();
-  });
-
   it("builds and parses generic CID-addressed blob URIs", () => {
     const cid = cidForBytes(new Uint8Array([1]), { codec: 0x55 });
 
@@ -111,7 +98,7 @@ describe("common/firkin/files", () => {
     });
 
     expect(rasl).toBe(
-      `firkin://firkin.example/blob/${cid}?name=Artist+-+Title.mp3`,
+      `firkin://firkin.example/blob/${cid}/Artist%20-%20Title.mp3`,
     );
     expect(parseBlobURI(rasl)).toEqual({
       host: "firkin.example",
@@ -122,6 +109,19 @@ describe("common/firkin/files", () => {
     expect(blobURL(parseBlobURI(rasl))).toBe(
       `https://firkin.example/.well-known/rasl/${cid}`,
     );
+
+    // A name containing a slash stays one path segment.
+    const nested = buildBlobURI({
+      host: "firkin.example",
+      cid,
+      name: "a/b.mp3",
+    });
+    expect(parseBlobURI(nested)?.name).toBe("a/b.mp3");
+
+    // Legacy `?name=` URIs keep parsing.
+    expect(
+      parseBlobURI(`firkin://firkin.example/blob/${cid}?name=Old.mp3`)?.name,
+    ).toBe("Old.mp3");
 
     const authed = buildBlobURI({
       host: "firkin.example",
@@ -134,8 +134,35 @@ describe("common/firkin/files", () => {
       `https://firkin.example/v1/blob/${cid}?token=ucan-token`,
     );
 
-    expect(parseBlobURI(buildURI("a.mp3"))).toBeNull();
     expect(parseBlobURI("firkin://firkin.example/blob/not-a-cid")).toBeNull();
+    // The legacy "me" authority is not a real host and stays rejected.
+    expect(parseBlobURI(`firkin://me/blob/${cid}`)).toBeNull();
+  });
+
+  it("builds and parses host-addressed account sources", () => {
+    const apiBase = "https://firkin.example/";
+    const cid = cidForBytes(new Uint8Array([2]), { codec: 0x55 });
+
+    expect(hostFromApiBase(apiBase)).toBe("firkin.example");
+    expect(accountSourceURI(apiBase)).toBe("firkin://firkin.example");
+    expect(parseSourceURI("firkin://firkin.example")).toEqual({
+      host: "firkin.example",
+    });
+    expect(parseSourceURI("firkin://firkin.example/")).toEqual({
+      host: "firkin.example",
+    });
+    expect(parseSourceURI("firkin://firkin.example/blob/x")).toBeNull();
+    expect(parseSourceURI("firkin://me")).toBeNull();
+
+    // Account files share the source identity (scheme + authority), so the
+    // file manager can scope listings to the source again.
+    const uri = buildFileURI(apiBase, { cid, name: "Artist - Title.mp3" });
+    expect(uri).toBe(
+      `firkin://firkin.example/blob/${cid}/Artist%20-%20Title.mp3`,
+    );
+    expect(uri.slice(0, uri.indexOf("/blob/"))).toBe(
+      accountSourceURI(apiBase),
+    );
   });
 
   it("encodes arbitrary file names as registry names", () => {

@@ -43,7 +43,7 @@ describe("record-sync codec", () => {
       device: DEVICE,
       record: {
         id: "a",
-        uri: "firkin://me/files/a.mp3",
+        uri: "https://example.com/a.mp3",
         stats: undefined,
         tags: undefined,
       },
@@ -54,7 +54,7 @@ describe("record-sync codec", () => {
 
     expect(decoded.records["a"]?.record).toEqual({
       id: "a",
-      uri: "firkin://me/files/a.mp3",
+      uri: "https://example.com/a.mp3",
     });
   });
 

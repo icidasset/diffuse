@@ -3,17 +3,15 @@ import * as TID from "@atcute/tid";
 import { ostiary, rpc } from "~/common/worker.js";
 import { isAudioFile } from "~/components/input/common.js";
 import {
+  accountSourceURI,
   blobURL,
-  buildURI,
+  buildFileURI,
   FILE_URL_TTL_SECONDS,
-  fileURL,
+  hostFromApiBase,
   listFiles,
-  mimeType,
   parseBlobURI,
-  parseURI,
-  readFile,
+  parseSourceURI,
   SCHEME,
-  SOURCE_URI,
 } from "~/common/firkin/files.js";
 import { getSessionClient } from "~/common/firkin/session.js";
 
@@ -25,12 +23,6 @@ import { getSessionClient } from "~/common/firkin/session.js";
 ////////////////////////////////////////////
 // SETUP
 ////////////////////////////////////////////
-
-const NOT_CONNECTED =
-  "Firkin is not connected. Sign in on the Connect → Firkin page first.";
-
-/** @type {Map<string, string>} */
-const blobUrls = new Map();
 
 /** Cache a *definitive* status for a moment; a timeout is retried. */
 const STATUS_TTL = 5_000;
@@ -95,18 +87,10 @@ export async function consult(uriOrScheme) {
 /**
  * @type {Actions['detach']}
  */
-export async function detach({ tracks }) {
-  const removed = tracks.filter((t) => t.uri.startsWith(`${SCHEME}://`));
-
-  for (const track of removed) {
-    const url = blobUrls.get(track.uri);
-    if (url) {
-      URL.revokeObjectURL(url);
-      blobUrls.delete(track.uri);
-    }
-  }
-
-  return tracks.filter((t) => !t.uri.startsWith(`${SCHEME}://`));
+export function detach({ tracks }) {
+  return Promise.resolve(
+    tracks.filter((t) => !t.uri.startsWith(`${SCHEME}://`)),
+  );
 }
 
 /**
@@ -136,19 +120,65 @@ export async function groupConsult(uris) {
 }
 
 /**
+ * The account source URI, or null when this device has no Firkin session.
+ *
+ * The host-addressed URI lets the File Manager tell this device's account
+ * apart from generic blob sources on other hosts — including a shared
+ * library's Firkin files.
+ *
+ * @returns {Promise<string | null>}
+ */
+export async function sourceUri() {
+  const status = await storageStatus();
+  if (!status?.connected || !status.apiBase) return null;
+
+  return accountSourceURI(status.apiBase);
+}
+
+/**
+ * Whether a Firkin URI is still addressable: a host source or a CID blob.
+ * Tracks written with the removed account-file URI form are not.
+ *
+ * @param {string} uri
+ */
+function isAddressable(uri) {
+  return parseSourceURI(uri) !== null || parseBlobURI(uri) !== null;
+}
+
+/**
  * @type {Actions['list']}
  */
 export async function list(cachedTracks = []) {
+  // Drop unusable account-file URIs during a re-list. They cannot be played or
+  // resolved, and keeping them would keep a dead source/track rows around.
+  const usableCached = cachedTracks.filter((track) =>
+    !track.uri.startsWith(`${SCHEME}://`) || isAddressable(track.uri)
+  );
+
   let client;
   try {
     client = await getSessionClient();
   } catch {
     // IndexedDB/session access failed. Keep the cached tracks rather than
     // dropping the user's library.
-    return cachedTracks;
+    return usableCached;
   }
 
-  if (!client) return cachedTracks;
+  if (!client) return usableCached;
+
+  const apiBase = client.session.apiBase;
+  const host = hostFromApiBase(apiBase);
+  const source = accountSourceURI(apiBase);
+
+  // The caller may be refreshing a single generic blob source on another
+  // host. Those are independent of the account registry; leave them as-is.
+  const listsAccount = usableCached.length === 0 ||
+    usableCached.some((track) => {
+      if (track.uri === source) return true;
+      return parseBlobURI(track.uri)?.host === host;
+    });
+
+  if (!listsAccount) return usableCached;
 
   let files;
   try {
@@ -158,16 +188,18 @@ export async function list(cachedTracks = []) {
   } catch {
     // The session became unusable (expired, revoked, offline). Keep the
     // cached tracks rather than dropping the user's library.
-    return cachedTracks;
+    return usableCached;
   }
 
-  const cached = new Map(cachedTracks.map((track) => [track.uri, track]));
+  const now = new Date().toISOString();
+  const cached = new Map(usableCached.map((track) => [track.uri, track]));
 
   /** @type {Track[]} */
   const tracks = files.map((file) => {
-    const uri = buildURI(file.name);
+    // Account files are addressed by CID so any space member can resolve
+    // them through RASL; the registry is only the owner-side index.
+    const uri = buildFileURI(apiBase, file);
     const previous = cached.get(uri);
-    const now = new Date().toISOString();
 
     /** @type {Track} */
     return {
@@ -181,92 +213,70 @@ export async function list(cachedTracks = []) {
     };
   });
 
-  // Generic CID-addressed tracks are self-contained; keep them alongside the
-  // account library when the session is available.
-  const genericTracks = cachedTracks.filter((track) =>
-    parseBlobURI(track.uri) !== null
-  );
+  // Keep generic blobs that belong to other instances, token-addressed private
+  // blobs, and manually added no-name blobs on the account host. Account-host
+  // entries with a name are the registry listing, so one that disappeared from
+  // the registry was deleted, not merely cached.
+  const listedUris = new Set(tracks.map((track) => track.uri));
+  const genericTracks = usableCached.filter((track) => {
+    const blob = parseBlobURI(track.uri);
+    if (!blob || listedUris.has(track.uri)) return false;
 
-  const allTracks = [...tracks, ...genericTracks];
-
-  if (allTracks.length > 0) return allTracks;
+    return blob.host !== host || Boolean(blob.token) || blob.name === blob.cid;
+  });
 
   // Keep the source discoverable while the registry is empty.
-  const placeholder = cachedTracks.find((track) =>
-    track.kind === "placeholder"
+  const cachedSource = usableCached.find((track) =>
+    track.kind === "placeholder" && track.uri === source
   );
-  if (placeholder) return [placeholder];
-
-  const now = new Date().toISOString();
 
   /** @type {Track} */
-  const track = {
+  const sourceTrack = cachedSource ?? {
     $type: "sh.diffuse.output.track",
     id: TID.now(),
     createdAt: now,
     updatedAt: now,
     kind: "placeholder",
-    uri: SOURCE_URI,
+    uri: source,
   };
 
-  return [track];
+  return [...tracks, ...genericTracks, sourceTrack];
 }
 
 /**
  * @type {Actions['resolve']}
  */
 export async function resolve({ uri }) {
-  const account = parseURI(uri);
-  if (account) return await resolveAccountFile(uri, account.name);
-
   const blob = parseBlobURI(uri);
-  if (blob) {
-    // RASL by default; a `token` in the URI opts into the authenticated blob
-    // route. RASL content is immutable, so there is nothing to refresh.
-    return { url: blobURL(blob), expiresAt: Infinity };
+  if (!blob) return undefined;
+
+  // The owner's own account can read a private blob through the shared
+  // session without relying on RASL. Prefer that on the account's host so
+  // playback works on instances that do not enable anonymous reads (and on
+  // plain-HTTP instances, where the RASL URL's HTTPS prefix would not match).
+  if (!blob.token) {
+    try {
+      const client = await getSessionClient();
+      if (client) {
+        const host = hostFromApiBase(client.session.apiBase);
+        if (blob.host === host) {
+          const url = await client.rb.readUrl(blob.cid, {
+            expireIn: FILE_URL_TTL_SECONDS,
+          });
+
+          return {
+            url,
+            expiresAt: Math.round(Date.now() / 1000) + FILE_URL_TTL_SECONDS,
+          };
+        }
+      }
+    } catch {
+      // Fall through to the anonymous/token URL.
+    }
   }
 
-  return undefined;
-}
-
-/**
- * @param {string} uri
- * @param {string} name
- */
-async function resolveAccountFile(uri, name) {
-  const client = await getSessionClient();
-  if (!client) throw new Error(NOT_CONNECTED);
-
-  // Stream directly from Firkin with a CID-scoped URL: the media element and
-  // metadata workers get HTTP range support without buffering in between.
-  try {
-    const url = await fileURL(
-      client.rb,
-      name,
-      FILE_URL_TTL_SECONDS,
-    );
-
-    return {
-      url,
-      expiresAt: Math.round(Date.now() / 1000) + FILE_URL_TTL_SECONDS,
-    };
-  } catch {
-    // Read URLs unavailable — fall back to a blob.
-  }
-
-  let url = blobUrls.get(uri);
-
-  if (!url) {
-    const bytes = await readFile(client.rb, name);
-    const blob = new Blob(
-      [/** @type {BlobPart} */ (/** @type {unknown} */ (bytes))],
-      { type: mimeType(name) },
-    );
-    url = URL.createObjectURL(blob);
-    blobUrls.set(uri, url);
-  }
-
-  return { expiresAt: Infinity, url };
+  // Other accounts (or a signed-out device) use RASL or the embedded token.
+  return { url: blobURL(blob), expiresAt: Infinity };
 }
 
 ////////////////////////////////////////////
@@ -281,5 +291,6 @@ ostiary((context) => {
     groupConsult,
     list,
     resolve,
+    sourceUri,
   });
 });

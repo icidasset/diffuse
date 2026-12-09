@@ -62,7 +62,7 @@ describe("components/input/firkin", () => {
     });
 
     expect(result.uri).toBe(
-      `firkin://firkin.example/blob/${result.cid}?name=a.mp3`,
+      `firkin://firkin.example/blob/${result.cid}/a.mp3`,
     );
     expect(result.parsed).toEqual({
       host: "firkin.example",
@@ -83,16 +83,17 @@ describe("components/input/firkin", () => {
     );
     expect(result.listed).toEqual([result.uri]);
     expect(result.sources).toEqual([
-      { label: "Firkin (firkin.example)", uri: "firkin://firkin.example" },
+      {
+        label: "Firkin (firkin.example)",
+        uri: "firkin://firkin.example",
+        canSync: false,
+      },
     ]);
   });
 
-  it("exposes the Firkin source", async () => {
+  it("exposes a host-addressed source placeholder", async () => {
     const result = await testWeb(async () => {
       const mod = await import("~/components/input/firkin/element.js");
-      const { SCHEME, SOURCE_URI } = await import(
-        "~/common/firkin/files.js"
-      );
 
       const input = new mod.CLASS();
       document.body.append(input);
@@ -100,25 +101,28 @@ describe("components/input/firkin", () => {
       return {
         name: mod.NAME,
         scheme: input.SCHEME,
-        expectedScheme: SCHEME,
-        sourceUri: SOURCE_URI,
-        sources: input.sources([]),
+        sources: input.sources([
+          { uri: "firkin://firkin.test", kind: "placeholder" },
+        ]),
       };
     });
 
     expect(result).toEqual({
       name: "di-firkin",
       scheme: "firkin",
-      expectedScheme: "firkin",
-      sourceUri: "firkin://me",
-      sources: [{ label: "File manager", uri: "firkin://me" }],
+      sources: [
+        {
+          label: "Firkin (firkin.test)",
+          uri: "firkin://firkin.test",
+          canSync: true,
+        },
+      ],
     });
   });
 
   it("reports not connected and keeps cached tracks without a session", async () => {
     const result = await testWeb(async () => {
       const mod = await import("~/components/input/firkin/element.js");
-      const { SOURCE_URI } = await import("~/common/firkin/files.js");
 
       const input = new mod.CLASS();
       // Bypass any service-worker-cached worker bundle from an earlier test
@@ -126,22 +130,27 @@ describe("components/input/firkin", () => {
       input.workerQuery = () => ({ v: String(Date.now()) });
       document.body.append(input);
 
-      const consult = await input.consult(SOURCE_URI);
-      const groupConsult = await input.groupConsult([SOURCE_URI]);
-      const artwork = await input.artwork(SOURCE_URI);
+      const consult = await input.consult("firkin://firkin.test");
+      const groupConsult = await input.groupConsult(["firkin://firkin.test"]);
+      const artwork = await input.artwork("firkin://firkin.test");
 
       const tracks = await input.list([
         {
           $type: "sh.diffuse.output.track",
           id: "keep-me",
-          uri: SOURCE_URI,
+          uri: "firkin://firkin.test",
           kind: "placeholder",
+        },
+        {
+          $type: "sh.diffuse.output.track",
+          id: "legacy",
+          uri: "firkin://me/files/a.mp3",
         },
       ]);
 
       const detached = await input.detach({
         tracks: [
-          { uri: "firkin://me/files/a.mp3" },
+          { uri: "firkin://firkin.test/blob/bafk-a/a.mp3" },
           { uri: "https://example.com/b.mp3" },
         ],
       });
@@ -161,10 +170,11 @@ describe("components/input/firkin", () => {
         available: "no",
         reason: "Firkin is not connected",
         scheme: "firkin",
-        uris: ["firkin://me"],
+        uris: ["firkin://firkin.test"],
       },
     });
     expect(result.artwork).toBe(null);
+    // The legacy account-file URI is dropped during the re-list.
     expect(result.tracks).toEqual(["keep-me"]);
     expect(result.detached).toEqual(["https://example.com/b.mp3"]);
   });

@@ -3,6 +3,7 @@ import { html, nothing, render as litRender } from "lit-html";
 
 /**
  * @import { TemplateResult } from "lit-html"
+ * @import {OutputOption} from "@specs/components/configurator/output/types.d.ts"
  */
 
 /**
@@ -22,10 +23,10 @@ function outputErrorMessage(label) {
  * prelude once it is loaded, so it may not exist yet when a connect page
  * first asks for it.
  *
- * @param {{ waitForOption: (label: string) => Promise<{ id: string }> }} outputOrchestrator
+ * @param {{ waitForOption: (label: string) => Promise<OutputOption> }} outputOrchestrator
  * @param {string} label
  * @param {number} [timeoutMs=30_000]
- * @returns {Promise<{ id: string }>}
+ * @returns {Promise<OutputOption>}
  */
 export async function waitForOutputOption(
   outputOrchestrator,
@@ -45,6 +46,59 @@ export async function waitForOutputOption(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Wait until a selected output reports that it is ready. Selecting an output
+ * before its first connection/key/worker setup finishes starts the output
+ * configurator's disconnect grace timer; a slow first-time setup can exceed
+ * that grace, which deselects the output the user just added. Waiting here
+ * keeps the selection for after the output is actually usable.
+ *
+ * @param {{ ready?: () => boolean }} output
+ * @param {number} [timeoutMs]
+ * @param {string} [label]
+ * @returns {Promise<void>}
+ *
+ * @example Waits for a delayed ready flag
+ * ```ts
+ * import { expect } from "@std/expect";
+ * import { waitForOutputReady } from "./common.js";
+ *
+ * const output = { ready: () => false };
+ * setTimeout(() => { output.ready = () => true; }, 10);
+ * await waitForOutputReady(output, 1_000);
+ * expect(output.ready()).toBe(true);
+ * ```
+ *
+ * @example Rejects when the output never becomes ready
+ * ```ts
+ * import { expect } from "@std/expect";
+ * import { waitForOutputReady } from "./common.js";
+ *
+ * await expect(waitForOutputReady({ ready: () => false }, 20, "Firkin"))
+ *   .rejects.toThrow("Firkin");
+ * ```
+ */
+export async function waitForOutputReady(
+  output,
+  timeoutMs = 30_000,
+  label = "output",
+) {
+  if (typeof output.ready !== "function") return;
+
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    if (output.ready?.()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  if (output.ready?.()) return;
+
+  throw new Error(
+    `${label} is still setting up. Check that it is reachable, then try again.`,
+  );
 }
 
 /**
