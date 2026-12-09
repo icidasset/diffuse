@@ -1,8 +1,10 @@
 @layer base, diffuse;
+
 body {
   background-color: var(--bg-color);
   color: var(--text-color);
 }
+
 main {
   padding: var(--space-2xl) var(--space-xl);
   @media (min-width: 48rem) {

@@ -1,0 +1,15 @@
+{
+  "lexicon": 1,
+  "id": "sh.diffuse.output.settings",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Diffuse settings",
+      "collections": [
+        "sh.diffuse.output.setting",
+        "sh.diffuse.output.keyring"
+      ]
+    }
+  }
+}

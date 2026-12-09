@@ -11,9 +11,11 @@ import { flattenBundles, isBundleArray } from "~/common/bundles.js";
 
 import {
   clearStoredSession,
+  hasScope,
   login as oauthLogin,
   logout as oauthLogout,
   OAuthUserAgent,
+  PUBLISH_SCOPE,
   restoreOrFinalize,
   TokenRefreshError,
   withOAuth,
@@ -53,6 +55,18 @@ const PLAYLIST_ITEM_BUNDLE = "sh.diffuse.output.playlistItemBundle";
 /** Local record of what this element has already published, per account. */
 const STORAGE_PREFIX = "diffuse/supplement/atproto-publish";
 
+/**
+ * Per-account opt-in for automatic publishing. Signing in only connects the
+ * session; syncing starts once the user turns publishing on.
+ */
+const PUBLISHING_KEY = "publishing";
+
+/**
+ * Intent recorded before a re-authorization redirect, so the flow resumes as
+ * soon as the wider grant comes back.
+ */
+const PUBLISH_REQUEST_KEY = "publish-request";
+
 /** Debounce for reacting to output changes (collection signals fire rapidly). */
 const SYNC_DEBOUNCE_MS = 1500;
 
@@ -89,6 +103,9 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
   #syncing = signal(false);
   #error = signal(/** @type {string | null} */ (null));
   #lastSyncedAt = signal(/** @type {number | null} */ (null));
+  #publishing = signal(false);
+  #canPublish = signal(false);
+  #once = signal(false);
   #output = signal(/** @type {OutputElement<any> | null} */ (null));
 
   /** @type {PromiseWithResolvers<void>} */
@@ -99,6 +116,10 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
   syncing = this.#syncing.get;
   error = this.#error.get;
   lastSyncedAt = this.#lastSyncedAt.get;
+  publishing = this.#publishing.get;
+
+  /** Whether the current OAuth session grants the publish (repo writing). */
+  canPublish = this.#canPublish.get;
 
   ready = computed(() => {
     return this.#authenticated.value && this.#did.value !== null &&
@@ -269,6 +290,19 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
     this.#did.value = session.info.sub;
     this.#authenticated.value = true;
     this.#error.value = null;
+    this.#canPublish.value = hasScope(session, "repo");
+    this.#publishing.value = this.#readPublishing(session.info.sub);
+
+    // A re-authorization for the publish scope resumes whatever the user asked
+    // for before the redirect. If the wider grant did not come back (declined
+    // or cancelled), the intent is dropped instead of firing later.
+    const intent = this.#takePublishRequest(session.info.sub);
+    if (intent === "enable" && this.#canPublish.value) {
+      this.#setPublishing(true);
+    } else if (intent === "once" && this.#canPublish.value) {
+      this.#once.value = true;
+    }
+
     this.#fetchHandle(session.info.sub);
   }
 
@@ -278,6 +312,9 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
     this.#did.value = null;
     this.#handle.value = null;
     this.#authenticated.value = false;
+    this.#publishing.value = false;
+    this.#canPublish.value = false;
+    this.#once.value = false;
   }
 
   /**
@@ -313,11 +350,17 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
   }
 
   /**
+   * Resolve the current handle for display. An identity-only session may not be
+   * allowed to call repo endpoints, so fall back to the session endpoint.
+   *
    * @param {string} did
    */
   async #fetchHandle(did) {
     const rpc = this.#rpc;
     if (!rpc) return;
+
+    /** @type {string | null} */
+    let handle = null;
 
     try {
       const result = await ok(rpc.get("com.atproto.repo.describeRepo", {
@@ -326,11 +369,22 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
         },
       }));
 
-      if (this.#did.value === did) {
-        this.#handle.value = result?.handle ?? null;
-      }
+      handle = result?.handle ?? null;
     } catch {
-      // Non-fatal; handle stays null
+      // Non-fatal; try the session endpoint below.
+    }
+
+    if (!handle) {
+      try {
+        const session = await ok(rpc.get("com.atproto.server.getSession", {}));
+        handle = session?.handle ?? null;
+      } catch {
+        // Non-fatal; the DID is shown instead.
+      }
+    }
+
+    if (this.#did.value === did) {
+      this.#handle.value = handle;
     }
   }
 
@@ -414,23 +468,35 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
 
   #schedule() {
     if (!this.ready()) return;
+    if (!this.#canPublish.value) return;
+    if (!this.#publishing.value && !this.#once.value) return;
 
     if (this.#timer !== null) clearTimeout(this.#timer);
 
     this.#timer = setTimeout(() => {
       this.#timer = null;
+      this.#once.value = false;
       void this.publish();
     }, SYNC_DEBOUNCE_MS);
   }
 
   /**
    * Publish the selected output's playlist items, facets and collaborations
-   * now.
+   * now. Without the publish scope this starts the re-authorization flow
+   * instead and publishes once the grant comes back.
    *
    * @returns {Promise<void>}
    */
   async publish() {
     if (!this.ready()) return;
+
+    if (!this.#canPublish.value) {
+      const did = this.#did.value;
+      if (!did) return;
+      this.#writePublishRequest(did, "once");
+      await oauthLogin(did, { scope: PUBLISH_SCOPE });
+      return;
+    }
 
     if (this.#running) {
       this.#queued = true;
@@ -667,7 +733,127 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
     return result?.blob;
   }
 
+  /**
+   * Turn automatic publishing on for the current account and publish the
+   * current library once. Signing in does not publish anything by itself.
+   *
+   * If the session only has identity scope, this starts the re-authorization
+   * flow for the publish scope and resumes after the redirect.
+   *
+   * @returns {Promise<void>}
+   */
+  async enablePublishing() {
+    const did = this.#did.value;
+    if (!did) return;
+
+    if (!this.#canPublish.value) {
+      this.#writePublishRequest(did, "enable");
+      await oauthLogin(did, { scope: PUBLISH_SCOPE });
+      return;
+    }
+
+    this.#setPublishing(true);
+  }
+
+  /**
+   * Turn automatic publishing off. Records already published stay in the
+   * account; nothing is deleted until publishing runs again.
+   */
+  disablePublishing() {
+    this.#setPublishing(false);
+  }
+
+  /**
+   * @param {boolean} enabled
+   */
+  #setPublishing(enabled) {
+    const did = this.#did.value;
+
+    this.#publishing.value = enabled;
+
+    if (did) {
+      try {
+        const key = `${STORAGE_PREFIX}/${did}/${PUBLISHING_KEY}`;
+        if (enabled) localStorage.setItem(key, "true");
+        else localStorage.setItem(key, "false");
+      } catch (err) {
+        console.warn(
+          "ATProto publish: could not persist the publishing preference",
+          err,
+        );
+      }
+    }
+
+    if (enabled && this.#canPublish.value) void this.publish();
+  }
+
   // STATE
+
+  /**
+   * Record the intent to publish before an authorization redirect.
+   *
+   * @param {string} did
+   * @param {"enable" | "once"} intent
+   */
+  #writePublishRequest(did, intent) {
+    try {
+      localStorage.setItem(
+        `${STORAGE_PREFIX}/${did}/${PUBLISH_REQUEST_KEY}`,
+        intent,
+      );
+    } catch (err) {
+      console.warn("ATProto publish: could not persist the publish request", err);
+    }
+  }
+
+  /**
+   * Read and clear the intent recorded before an authorization redirect.
+   *
+   * @param {string} did
+   * @returns {"enable" | "once" | null}
+   */
+  #takePublishRequest(did) {
+    const key = `${STORAGE_PREFIX}/${did}/${PUBLISH_REQUEST_KEY}`;
+
+    try {
+      const raw = localStorage.getItem(key);
+      localStorage.removeItem(key);
+
+      return raw === "enable" || raw === "once" ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Whether automatic publishing is on for an account.
+   *
+   * Missing preference means either never asked (default off) or an account
+   * that published before the opt-in existed. A non-empty publish state is
+   * treated as opted in so those setups keep syncing instead of silently
+   * stopping after the update.
+   *
+   * @param {string} did
+   * @returns {boolean}
+   */
+  #readPublishing(did) {
+    try {
+      const raw = localStorage.getItem(
+        `${STORAGE_PREFIX}/${did}/${PUBLISHING_KEY}`,
+      );
+
+      if (raw === "true") return true;
+      if (raw === "false") return false;
+    } catch {
+      return false;
+    }
+
+    const state = this.#readState(did);
+
+    return Object.keys(state.playlists).length > 0 ||
+      Object.keys(state.facets).length > 0 ||
+      Object.keys(state.collaborations).length > 0;
+  }
 
   /**
    * @param {string} did

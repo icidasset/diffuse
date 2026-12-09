@@ -48,14 +48,18 @@ function prfBuffer(value) {
  * for the account signing key and the output encryption key.
  *
  * @param {string} rpId
+ * @param {Uint8Array} [prfSalt] - Optional per-library PRF input for the
+ *   encryption output. Omit to keep the original fixed input.
  * @returns {AuthenticationExtensionsClientInputs}
  */
-function prfExtensions(rpId) {
+function prfExtensions(rpId, prfSalt) {
   return {
     prf: {
       eval: {
         first: new TextEncoder().encode(rpId + "signing"),
-        second: new TextEncoder().encode(rpId + "encryption"),
+        second: prfSalt
+          ? /** @type {BufferSource} */ (/** @type {unknown} */ (prfSalt))
+          : new TextEncoder().encode(rpId + "encryption"),
       },
     },
   };
@@ -81,9 +85,10 @@ export function relyingParty() {
  * Register a new passkey with the PRF extension.
  *
  * @param {string} namespace
+ * @param {Uint8Array} [prfSalt] - Optional per-library PRF input.
  * @returns {Promise<{ supported: true, credentialId: Uint8Array, prfFirst?: ArrayBuffer, prfSecond: ArrayBuffer } | { supported: false, reason: string }>}
  */
-export async function createPasskey(namespace) {
+export async function createPasskey(namespace, prfSalt) {
   const rp = relyingParty();
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const userId = crypto.getRandomValues(new Uint8Array(16));
@@ -112,7 +117,7 @@ export async function createPasskey(namespace) {
             requireResidentKey: true,
             residentKey: "required",
           },
-          extensions: prfExtensions(rp.id),
+          extensions: prfExtensions(rp.id, prfSalt),
         },
       })
     );
@@ -165,9 +170,10 @@ export async function createPasskey(namespace) {
  * credential ID yet. Saves the credential ID to IDB and returns PRF material.
  *
  * @param {string} namespace
+ * @param {Uint8Array} [prfSalt] - Optional per-library PRF input.
  * @returns {Promise<{ supported: true, credentialId: Uint8Array, prfFirst?: ArrayBuffer, prfSecond: ArrayBuffer } | { supported: false, reason: string }>}
  */
-export async function adoptPasskeyPrfResult(namespace) {
+export async function adoptPasskeyPrfResult(namespace, prfSalt) {
   const rp = relyingParty();
   const challenge = crypto.getRandomValues(new Uint8Array(32));
 
@@ -181,7 +187,7 @@ export async function adoptPasskeyPrfResult(namespace) {
           challenge,
           rpId: rp.id,
           userVerification: "required",
-          extensions: prfExtensions(rp.id),
+          extensions: prfExtensions(rp.id, prfSalt),
         },
       })
     );

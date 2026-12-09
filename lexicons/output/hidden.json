@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "sh.diffuse.output.hidden",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A record this account removed from its view of a shared library. Stored in the account's own repo; deleting it restores the item.",
+      "record": {
+        "type": "object",
+        "required": ["key", "collection", "repo", "label", "createdAt"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Stable identity of the hidden item"
+          },
+          "collection": {
+            "type": "string",
+            "format": "nsid",
+            "description": "Collection of the hidden record or bundle"
+          },
+          "repo": {
+            "type": "string",
+            "format": "did",
+            "description": "DID of the member whose record was hidden"
+          },
+          "rkey": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Record key of the hidden record, when it has one"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Human-readable label captured at hide time"
+          },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "client_id": "https://diffuse.sh/latest/components/output/raw/atproto-spaces/oauth-client-metadata.json",
+  "client_name": "Diffuse",
+  "client_uri": "https://diffuse.sh",
+  "redirect_uris": [
+    "https://diffuse.sh/oauth/callback"
+  ],
+  "scope": "atproto blob:application/octet-stream space:sh.diffuse.output.library?authority=self&skey=self&action=read&action=create&action=update&action=delete&manage=create&manage=update&collection=sh.diffuse.output.collaboration&collection=sh.diffuse.output.facet&collection=sh.diffuse.output.playlistItem&collection=sh.diffuse.output.track&collection=sh.diffuse.output.playlistItemBundle&collection=sh.diffuse.output.trackBundle&collection=sh.diffuse.output.keyring&collection=sh.diffuse.output.hidden&collection=sh.diffuse.output.epoch space:sh.diffuse.output.library?authority=*&skey=self&action=read&action=create&action=update&action=delete&collection=sh.diffuse.output.collaboration&collection=sh.diffuse.output.facet&collection=sh.diffuse.output.playlistItem&collection=sh.diffuse.output.track&collection=sh.diffuse.output.playlistItemBundle&collection=sh.diffuse.output.trackBundle&collection=sh.diffuse.output.keyring&collection=sh.diffuse.output.hidden space:sh.diffuse.output.settings?authority=self&skey=self&action=read&action=create&action=update&action=delete&manage=create&manage=update&collection=sh.diffuse.output.setting&collection=sh.diffuse.output.keyring",
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "application_type": "web",
+  "dpop_bound_access_tokens": true
+}

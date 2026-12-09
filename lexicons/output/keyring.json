@@ -1,0 +1,98 @@
+{
+  "lexicon": 1,
+  "id": "sh.diffuse.output.keyring",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": ["v", "prfSalt", "entries"],
+        "properties": {
+          "v": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2,
+            "description": "2 adds epoch metadata; 1 is treated as one implicit epoch"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["pq-strict", "convenience"],
+            "default": "pq-strict",
+            "description": "pq-strict keeps passkey wraps device-local; convenience stores them in the space keyring"
+          },
+          "prfSalt": {
+            "type": "string",
+            "description": "base64url; the PRF eval input shared by all passkey entries"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["migrating", "active"],
+            "default": "active",
+            "description": "migrating while existing records are being encrypted"
+          },
+          "migratedAt": { "type": "string", "format": "datetime" },
+          "currentEpoch": {
+            "type": "string",
+            "description": "id of the epoch whose entries are in `entries`; absent means the legacy epoch"
+          },
+          "entries": {
+            "type": "array",
+            "items": { "type": "ref", "ref": "#entry" }
+          },
+          "history": {
+            "type": "array",
+            "items": { "type": "ref", "ref": "#epoch" },
+            "description": "wrapped keys for superseded epochs"
+          }
+        }
+      }
+    },
+    "epoch": {
+      "type": "object",
+      "required": ["id", "entries"],
+      "properties": {
+        "id": { "type": "string" },
+        "entries": {
+          "type": "array",
+          "items": { "type": "ref", "ref": "#entry" }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["kind", "wrappedDek", "alg", "kdf", "createdAt"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["passkey", "recovery", "passphrase"]
+        },
+        "credentialId": {
+          "type": "string",
+          "description": "base64url; passkey entries only"
+        },
+        "wrappedDek": {
+          "type": "string",
+          "description": "base64url; nonce || ciphertext"
+        },
+        "alg": {
+          "type": "string",
+          "enum": ["xchacha20poly1305", "aes-256-gcm"]
+        },
+        "kdf": {
+          "type": "string",
+          "enum": ["hkdf-sha256", "argon2id", "pbkdf2-sha256"]
+        },
+        "salt": {
+          "type": "string",
+          "description": "base64url; recovery/passphrase entries"
+        },
+        "iterations": { "type": "integer", "description": "PBKDF2 only" },
+        "memory": { "type": "integer", "description": "Argon2id memory in KiB" },
+        "time": { "type": "integer", "description": "Argon2id iterations" },
+        "label": { "type": "string" },
+        "createdAt": { "type": "string", "format": "datetime" }
+      }
+    }
+  }
+}

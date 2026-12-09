@@ -38,7 +38,14 @@ export class DiffuseElement extends HTMLElement {
    * @param {string} newValue
    */
   attributeChangedCallback(_name, oldValue, newValue) {
-    if (oldValue !== newValue) this.#render();
+    // lit-html clones a template by importing it and walking the clone with a
+    // single shared TreeWalker. A custom element upgraded during that clone
+    // can observe its attributes change before it is connected; rendering here
+    // would re-enter lit-html and restart that walker mid-walk, corrupting the
+    // position of every later part (attributes then get committed to the wrong
+    // nodes). `connectedCallback` renders once the element is actually in the
+    // document, so rendering while detached is unnecessary.
+    if (oldValue !== newValue && this.isConnected) this.#render();
   }
 
   /**

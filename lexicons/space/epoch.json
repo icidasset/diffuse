@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "sh.diffuse.output.epoch",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "The current shared-library key epoch. Only the copy in the authority's repo inside the Space is meaningful.",
+      "record": {
+        "type": "object",
+        "required": ["id", "createdAt", "memberSetHash", "authority"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Opaque epoch id; matches the epoch segment of encrypted field envelopes"
+          },
+          "previous": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The epoch id this one superseded, if any"
+          },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "memberSetHash": {
+            "type": "string",
+            "description": "Salted SHA-256 (base32) over the sorted member DIDs; avoids publishing the member list"
+          },
+          "authority": {
+            "type": "string",
+            "format": "did",
+            "description": "The Space authority that created this epoch"
+          }
+        }
+      }
+    }
+  }
+}

@@ -10,6 +10,8 @@ import "~/components/transformer/output/refiner/default/element.js";
 import "~/components/transformer/output/refiner/initial-contents/element.js";
 
 import "~/components/output/polymorphic/indexed-db/element.js";
+import "~/components/output/raw/atproto-spaces/element.js";
+import "~/components/transformer/output/raw/atproto-spaces-sync/element.js";
 import "~/components/transformer/output/string/json/element.js";
 
 /**
@@ -144,6 +146,11 @@ class OutputOrchestrator extends DiffuseElement {
         group="${ifDefined(group)}"
       ></dop-indexed-db>
 
+      <dor-atproto-spaces
+        id="do-output__dor-atproto-spaces"
+        group="${ifDefined(group)}"
+      ></dor-atproto-spaces>
+
       <!-- OUTPUT CONFIGURATOR -->
       <dc-output
         id="do-output__dc-output"
@@ -155,6 +162,15 @@ class OutputOrchestrator extends DiffuseElement {
           output-selector="#do-output__dop-indexed-db__json"
           label="Local"
         ></dtos-json>
+
+        <dtor-atproto-spaces-sync
+          id="do-output__dc-output__atproto-spaces"
+          label="Atmosphere"
+          connect="facets/connect/atproto/index.tile"
+          namespace="atproto-spaces"
+          output-selector="#do-output__dor-atproto-spaces"
+          group="${ifDefined(group)}"
+        ></dtor-atproto-spaces-sync>
       </dc-output>
 
       <!-- ENTRY ⬆️ -->

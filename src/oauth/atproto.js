@@ -29,7 +29,17 @@ export { OAuthUserAgent, TokenRefreshError };
  */
 
 const STORAGE_KEY = "diffuse/output/raw/atproto-passkey/did";
-const SCOPE = metadata.scope;
+
+/**
+ * The full client scope: writing the Diffuse publish collections and uploading
+ * blobs. It is only requested when the user turns publishing on; connecting an
+ * account asks for `atproto` alone.
+ */
+export const PUBLISH_SCOPE = metadata.scope;
+
+/** Connect and identify an account without any PDS resource write access. */
+export const IDENTITY_SCOPE = "atproto";
+
 const STORAGE_NAME = "diffuse/output/raw/atproto-passkey/atcute/oauth";
 const CLIENT_KEY = "diffuse/output/raw/atproto-passkey";
 const OWNER = "diffuse/output/raw/atproto-passkey";
@@ -47,7 +57,7 @@ if (!isLocalDev) {
 
 const client_id = isLocalDev
   ? `http://localhost/?redirect_uri=${encodeURIComponent(redirect_uri)}&scope=${
-    encodeURIComponent(SCOPE)
+    encodeURIComponent(PUBLISH_SCOPE)
   }`
   : /** @type {any} */ (import.meta).env?.ATPROTO_PUBLIC_CLIENT_ID ??
     "https://diffuse.sh/latest/components/output/raw/atproto-passkey/oauth-client-metadata.json";
@@ -129,12 +139,16 @@ function asDid(did) {
 // =====
 
 /**
- * Initiate the OAuth authorization flow for a given handle.
+ * Initiate the OAuth authorization flow for a given handle or DID.
  * Navigates the browser away to the authorization server.
  *
- * @param {string} handle
+ * `scope` must be a subset of the client metadata scopes. The default is
+ * identity-only; publishing asks for {@link PUBLISH_SCOPE} explicitly.
+ *
+ * @param {string} identifier
+ * @param {{ scope?: string }} [options]
  */
-export function login(handle) {
+export function login(identifier, { scope = IDENTITY_SCOPE } = {}) {
   return withOAuthContext(OWNER, configure, async () => {
     localStorage.setItem(
       "oauth/callback/redirect_path",
@@ -144,12 +158,32 @@ export function login(handle) {
     localStorage.setItem("oauth/pending-client", CLIENT_KEY);
 
     const authUrl = await createAuthorizationUrl({
-      target: { type: "account", identifier: /** @type {any} */ (handle) },
-      scope: SCOPE,
+      target: { type: "account", identifier: /** @type {any} */ (identifier) },
+      scope,
     });
 
     location.assign(authUrl.toString());
   });
+}
+
+/**
+ * Whether the scopes granted to a session include a resource.
+ *
+ * Servers may normalize scope strings (`repo:a` vs `repo?collection=a`), so
+ * this matches the resource name with any positional or parameter suffix.
+ *
+ * @param {Session} session
+ * @param {string} resource
+ * @returns {boolean}
+ */
+export function hasScope(session, resource) {
+  const scope = session.token.scope;
+  if (typeof scope !== "string") return false;
+
+  return scope.split(/\s+/).some((entry) =>
+    entry === resource || entry.startsWith(`${resource}:`) ||
+    entry.startsWith(`${resource}?`)
+  );
 }
 
 // SESSION RESTORE / CALLBACK

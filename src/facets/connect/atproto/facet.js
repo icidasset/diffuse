@@ -2,15 +2,26 @@ import { html, nothing, render as litRender } from "lit-html";
 
 import foundation from "~/common/foundation.js";
 import { effect, signal } from "~/common/signal.js";
+import { waitForOutputOption } from "~/facets/connect/common.js";
 
 import {
   CLASS as ATProtoPublish,
   MARKER,
   NAME as PUBLISH_NAME,
 } from "~/components/supplement/atproto-publish/element.js";
+import {
+  NAME as ATPROTO_SPACES_NAME,
+} from "~/components/output/raw/atproto-spaces/element.js";
+import {
+  NAME as ATPROTO_SPACES_SYNC_NAME,
+} from "~/components/transformer/output/raw/atproto-spaces-sync/element.js";
+import {
+  takeCallbackError,
+} from "~/components/output/raw/atproto-spaces/oauth.js";
 
 /**
  * @import {ATProtoPublishElement} from "@specs/components/supplement/atproto-publish/types.d.ts"
+ * @import {ATProtoSpacesEncryptionState, ATProtoSpacesOutputElement} from "@specs/components/output/raw/atproto-spaces/types.d.ts"
  * @typedef {{ did: string, handle: string, displayName?: string, avatar?: string }} HandleSuggestion
  */
 
@@ -43,8 +54,124 @@ const account = existing;
 
 await account.whenRestored();
 
+////////////////////////////////////////////
+// LIBRARY SPACE
+////////////////////////////////////////////
+
+await customElements.whenDefined(ATPROTO_SPACES_NAME);
+
+/** @type {ATProtoSpacesOutputElement} */
+let spaces = /** @type {any} */ (
+  outputOrchestrator.root().querySelector(ATPROTO_SPACES_NAME)
+);
+
+if (!spaces) {
+  const created = document.createElement(ATPROTO_SPACES_NAME);
+  created.id = "do-output__dor-atproto-spaces";
+  created.setAttribute("group", foundation.GROUP);
+  outputOrchestrator.append(created);
+  spaces = /** @type {any} */ (created);
+
+  const sync = document.createElement(ATPROTO_SPACES_SYNC_NAME);
+  sync.id = "do-output__dc-output__atproto-spaces";
+  sync.setAttribute("label", "Atmosphere");
+  sync.setAttribute("connect", "facets/connect/atproto/index.tile");
+  sync.setAttribute("namespace", "atproto-spaces");
+  sync.setAttribute("output-selector", "#do-output__dor-atproto-spaces");
+  sync.setAttribute("group", foundation.GROUP);
+  outputOrchestrator.outputConfigurator.append(sync);
+}
+
+const spacesOption = await waitForOutputOption(
+  outputOrchestrator,
+  "Atmosphere",
+);
+const SPACES_OUTPUT_ID = spacesOption.id;
+
+await spaces.whenRestored();
+
 const $working = signal(false);
 const $error = signal(/** @type {string | null} */ (null));
+
+const $spaceWorking = signal(false);
+const $spaceError = signal(/** @type {string | null} */ (null));
+const $spaceNotice = signal(/** @type {string | null} */ (null));
+const $recoveryCode = signal(/** @type {string | null} */ (null));
+const $recoverySaved = signal(false);
+const $inviteCode = signal(/** @type {string | null} */ (null));
+const $joinRecoveryHidden = signal(false);
+const $stopSharingOpen = signal(false);
+const $addMemberOpen = signal(false);
+const $recoveryCopied = signal(false);
+const $joinRecoveryCopied = signal(false);
+const $inviteCopied = signal(false);
+
+////////////////////////////////////////////
+// ACTIVATION AFTER CONNECT
+////////////////////////////////////////////
+
+/**
+ * Set when the user asks to store the library in a Space. The output is only
+ * selected after the grant succeeds: selecting it before the redirect makes the
+ * configurator read from an unauthenticated output, and a denied authorization
+ * would leave it selected with nothing behind it.
+ */
+const USE_SPACE_KEY = "diffuse/facets/connect/atproto/use-space";
+
+const callbackError = takeCallbackError();
+
+if (callbackError) {
+  localStorage.removeItem(USE_SPACE_KEY);
+
+  // A denied grant must not leave the Space selected: it has no session, so
+  // the configurator would read from an unauthenticated output until its own
+  // fallback kicks in.
+  if (outputOrchestrator.selected()?.id === SPACES_OUTPUT_ID) {
+    await outputOrchestrator.deselect();
+  }
+
+  if (callbackError.error === "access_denied") {
+    $spaceNotice.value = "Library storage connection was cancelled.";
+  } else {
+    $spaceError.value = `Library storage connection failed: ${
+      callbackError.description ?? callbackError.error
+    }`;
+  }
+} else if (spaces.ready()) {
+  const pending = localStorage.getItem(USE_SPACE_KEY) !== null;
+  localStorage.removeItem(USE_SPACE_KEY);
+
+  if (pending) {
+    const state = spaces.encryption().state;
+
+    if (state === "locked" || state === "migrating") {
+      $spaceNotice.value =
+        "Library connected. Unlock it to use it for storage.";
+    } else if (outputOrchestrator.selected()?.id !== SPACES_OUTPUT_ID) {
+      await outputOrchestrator.select(SPACES_OUTPUT_ID);
+    }
+  }
+}
+
+////////////////////////////////////////////
+// DEFAULT ENCRYPTION
+////////////////////////////////////////////
+
+// Personal libraries are encrypted unless the user turned it off. The recovery
+// code appears here the first time, so this runs on the connect page only.
+if (spaces.did() && !spaces.shared()) {
+  const defaultEncryption = await spaces.ensureDefaultEncryption().catch(() =>
+    null
+  );
+
+  if (defaultEncryption) {
+    $recoveryCode.value = defaultEncryption.recoveryCode;
+    $recoverySaved.value = false;
+    $recoveryCopied.value = false;
+    $spaceNotice.value ??=
+      "Encryption is on by default. Save the recovery code below.";
+  }
+}
 
 ////////////////////////////////////////////
 // HANDLE TYPEAHEAD
@@ -166,13 +293,176 @@ function closeSuggestions() {
 const main = document.querySelector("main");
 if (!main) throw new Error("No <main> element");
 
+/**
+ * @param {ATProtoSpacesEncryptionState} state
+ * @param {boolean} working
+ * @param {boolean} shared
+ * @param {boolean} canChange
+ */
+function encryptionSectionFor(state, working, shared, canChange) {
+  if (!shared) return encryptionSection(state, working, canChange);
+
+  if (state.state === "locked" || state.state === "unlocking") {
+    return encryptionSection(state, working);
+  }
+
+  if (state.state === "migrating") return encryptionSection(state, working);
+
+  if (state.state === "unlocked") {
+    return html`
+      <p class="caption">
+        This shared library's key came from its invite.
+      </p>
+    `;
+  }
+
+  return html`
+    <p class="caption">
+      This shared library is not encrypted. The owner controls whether it is.
+    </p>
+  `;
+}
+
+/**
+ * @param {ATProtoSpacesEncryptionState} state
+ * @param {boolean} working
+ * @param {boolean} [canChange]
+ */
+function encryptionSection(state, working, canChange = true) {
+  if (state.state === "disabled") {
+    return html`
+      <p class="caption">
+        Encryption is currently off, people that maintain the server where your
+        data is stored on will be able to see your audio source's authentication
+        details.
+      </p>
+      ${canChange
+        ? html`
+          <div class="button-row">
+            <button
+              class="button--small"
+              ?disabled="${working}"
+              @click="${enableSpaceEncryption}"
+            >
+              <i class="ph-bold ph-lock"></i>
+              Encrypt library
+            </button>
+          </div>
+        `
+        : html`
+          <p class="caption">
+            Encryption has to be enabled before the library is shared. Stop
+            sharing to change it.
+          </p>
+        `}
+    `;
+  }
+
+  if (state.state === "locked") {
+    const hasPasskey = state.methods.includes("passkey");
+
+    return html`
+      <p class="caption">
+        The library is encrypted and locked. Unlock it before reading or saving.
+      </p>
+      ${hasPasskey
+        ? html`
+          <div class="button-row">
+            <button
+              class="button--small"
+              ?disabled="${working}"
+              @click="${unlockSpaceWithPasskey}"
+            >
+              <i class="ph-bold ph-fingerprint"></i>
+              Unlock with passkey
+            </button>
+          </div>
+        `
+        : nothing}
+      <form @submit="${unlockSpaceWithRecovery}">
+        <label>
+          Recovery code
+          <input
+            id="atproto-space-recovery-code"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+        </label>
+        <p class="button-row">
+          <button class="button--small" ?disabled="${working}">
+            <i class="ph-bold ph-key"></i>
+            Unlock with recovery code
+          </button>
+        </p>
+      </form>
+    `;
+  }
+
+  if (state.state === "unlocking") {
+    return html`
+      <p class="with-icon">
+        <i class="ph-bold ph-spinner animate-spin"></i>
+        Unlocking with ${state.method}…
+      </p>
+    `;
+  }
+
+  if (state.state === "migrating") {
+    return html`
+      <p class="with-icon">
+        <i class="ph-bold ph-spinner animate-spin"></i>
+        Encrypting library… ${state.progress.done}/${state.progress.total}
+      </p>
+    `;
+  }
+
+  return html`
+    <p class="caption">
+      Use your recovery code on a new device, or add a passkey as a second way
+      in.
+    </p>
+    <div class="button-row">
+      <button
+        class="button--small"
+        ?disabled="${working}"
+        @click="${addSpacePasskey}"
+      >
+        <i class="ph-bold ph-fingerprint"></i>
+        Add passkey
+      </button>
+    </div>
+  `;
+}
+
 effect(() => {
   const did = account.did();
   const handle = account.handle();
   const syncing = account.syncing();
   const lastSyncedAt = account.lastSyncedAt();
+  const publishing = account.publishing();
+  const canPublish = account.canPublish();
   const working = $working.value;
   const error = $error.value ?? account.error();
+
+  const spaceDid = spaces.did();
+  const encryption = spaces.encryption();
+  const spaceWorking = $spaceWorking.value;
+  const spaceError = $spaceError.value ?? spaces.error();
+  const spaceNotice = $spaceNotice.value;
+  const spacesSelected = outputOrchestrator.selected()?.id === SPACES_OUTPUT_ID;
+  const recoveryCode = $recoveryCode.value;
+  const recoverySaved = $recoverySaved.value;
+  const recoveryCopied = $recoveryCopied.value;
+  const joinRecoveryCopied = $joinRecoveryCopied.value;
+  const inviteCopied = $inviteCopied.value;
+  const sharing = spaces.sharing();
+  const spaceMembers = spaces.members();
+  const spaceShared = spaces.shared();
+  const hiddenItems = spaces.hiddenItems();
+  const joinRecovery = spaces.joinRecovery();
+  const inviteCode = $inviteCode.value;
+  const joinRecoveryHidden = $joinRecoveryHidden.value;
 
   litRender(
     html`
@@ -190,9 +480,7 @@ effect(() => {
         </div>
         <h1>Atmosphere</h1>
         <p>
-          Connect your AT Protocol account. Atmosphere-powered features in
-          Diffuse use this account; connecting it does not change where your
-          tracks, settings or other user data are stored.
+          Connect your AT Protocol account for Atmosphere features.
         </p>
       </div>
 
@@ -227,10 +515,268 @@ effect(() => {
         <hr>
 
         <section>
+          <h2>Userdata storage</h2>
+
+          ${spaceDid
+            ? html`
+              ${spaceError
+                ? html`<div class="callout callout--danger">${spaceError}</div>`
+                : nothing}
+              ${spaceNotice
+                ? html`<p class="caption">${spaceNotice}</p>`
+                : nothing}
+
+              <div class="button-row">
+                <button ?disabled="${spaceWorking}" @click="${disconnectSpace}">
+                  <i class="ph-bold ph-plugs-connected"></i>
+                  Disconnect library
+                </button>
+                ${spacesSelected
+                  ? nothing
+                  : html`
+                    <button
+                      class="button--brand"
+                      ?disabled="${spaceWorking ||
+                        encryption.state === "locked" ||
+                        encryption.state === "migrating"}"
+                      @click="${selectSpace}"
+                    >
+                      <i class="ph-fill ph-person"></i>
+                      Use as userdata storage
+                    </button>
+                  `}
+              </div>
+              ${!spacesSelected &&
+                  (encryption.state === "locked" ||
+                    encryption.state === "migrating")
+                ? html`<p class="caption">
+                  Unlock the library before selecting it for storage.
+                </p>`
+                : nothing}
+
+              <h3>Members</h3>
+              ${spaceShared
+                ? html`
+                  <p class="caption">
+                    This is a shared library. This account writes its own
+                    records; records from other members are read-only.
+                  </p>
+                  <div class="button-row">
+                    <button ?disabled="${spaceWorking}" @click="${leaveShared}">
+                      <i class="ph-bold ph-sign-out"></i>
+                      Leave shared library
+                    </button>
+                  </div>
+                `
+                : html`
+                  <p class="caption">
+                    ${sharing === "members"
+                      ? `Shared with ${spaceMembers.length} member${
+                        spaceMembers.length === 1 ? "" : "s"
+                      }.`
+                      : "Add a member to share this library. The first member turns it into a shared Space."}
+                    ${sharing === "members" && spaceMembers.length > 0
+                      ? " Add the member before creating an invite code; the code only grants access to listed members."
+                      : nothing}
+                  </p>
+                  ${sharing === "members" && spaceMembers.length > 0
+                    ? html`
+                      <ul class="connect-list">
+                        ${spaceMembers.map((member) =>
+                          html`
+                            <li class="connect-item">
+                              <div class="connect-item__info">
+                                <span class="connect-item__name">
+                                  ${member.handle
+                                    ? `@${member.handle}`
+                                    : member.did}
+                                </span>
+                              </div>
+                              <button
+                                class="button--plain button--icon"
+                                aria-label="Remove member"
+                                title="Remove member"
+                                ?disabled="${spaceWorking}"
+                                @click="${() => removeMember(member.did)}"
+                              >
+                                <i class="ph-fill ph-user-minus"></i>
+                              </button>
+                            </li>
+                          `
+                        )}
+                      </ul>
+                    `
+                    : nothing}
+                  <div class="button-row">
+                    <button
+                      class="button--brand button--small"
+                      ?disabled="${spaceWorking}"
+                      @click="${openAddMember}"
+                    >
+                      <i class="ph-bold ph-user-plus"></i>
+                      Add member
+                    </button>
+                    ${sharing === "members" && spaceMembers.length > 0
+                      ? html`
+                        <button
+                          class="button--small"
+                          ?disabled="${spaceWorking}"
+                          @click="${createInvite}"
+                        >
+                          <i class="ph-bold ph-link"></i>
+                          Create invite code
+                        </button>
+                      `
+                      : nothing}
+                    ${sharing === "members"
+                      ? html`
+                        <button
+                          class="button--danger button--small"
+                          ?disabled="${spaceWorking}"
+                          @click="${openStopSharing}"
+                        >
+                          <i class="ph-bold ph-lock-open"></i>
+                          Stop sharing
+                        </button>
+                      `
+                      : nothing}
+                  </div>
+                  ${sharing === "members"
+                    ? html`
+                      <p class="caption">
+                        Removing a member stops future access, but does not
+                        change the key. Anything they already synced stays
+                        readable to them. Stop sharing to create a new key.
+                      </p>
+                    `
+                    : nothing}
+                  ${inviteCode
+                    ? html`
+                      <p class="caption">Send this code to the member:</p>
+                      <pre class="recovery-code">${inviteCode}</pre>
+                      <div class="button-row">
+                        <button @click="${copyInvite}">
+                          <i class="ph-bold ${inviteCopied
+                            ? "ph-check"
+                            : "ph-copy"}"></i>
+                          ${inviteCopied ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    `
+                    : nothing}
+                `}
+
+              ${(spaceShared || sharing === "members") &&
+                  hiddenItems.length > 0
+                ? html`
+                  <h3>Hidden items</h3>
+                  <p class="caption">
+                    Items this account removed from its view of the shared
+                    library. Restoring one adds it back for this account only.
+                  </p>
+                  <ul class="connect-list">
+                    ${hiddenItems.map((item) =>
+                      html`
+                        <li class="connect-item">
+                          <div class="connect-item__info">
+                            <span class="connect-item__name">
+                              ${item.label ?? item.key}
+                            </span>
+                          </div>
+                          <button
+                            class="button--plain button--icon"
+                            aria-label="Restore"
+                            ?disabled="${spaceWorking}"
+                            @click="${() => restoreHidden(item.rkey)}"
+                          >
+                            <i class="ph-bold ph-arrow-counter-clockwise"></i>
+                          </button>
+                        </li>
+                      `
+                    )}
+                  </ul>
+                `
+                : nothing}
+
+              <h3>Encryption</h3>
+              ${encryptionSectionFor(
+                encryption,
+                spaceWorking,
+                spaceShared,
+                sharing !== "members",
+              )}
+            `
+            : html`
+              ${spaceError
+                ? html`<div class="callout callout--danger">${spaceError}</div>`
+                : nothing}
+              ${did
+                ? html`
+                  <p class="caption">
+                    Store your library on <strong>${handle ?? did}</strong> in
+                    a private space.
+                  </p>
+                  <div class="button-row">
+                    <button
+                      class="button--brand"
+                      ?disabled="${spaceWorking}"
+                      @click="${connectSpace}"
+                    >
+                      <i
+                        class="${spaceWorking
+                          ? "ph-bold ph-spinner animate-spin"
+                          : "ph-fill ph-person"}"
+                      ></i>
+                      ${spaceWorking
+                        ? "Connecting …"
+                        : "Set up library"}
+                    </button>
+                  </div>
+
+                  <h3>Join a shared library</h3>
+                  <form @submit="${joinShared}">
+                    <label>
+                      <span class="caption">Invite code</span>
+                      <input
+                        id="atproto-space-invite"
+                        autocomplete="off"
+                        spellcheck="false"
+                        required
+                      />
+                    </label>
+                    <p class="button-row">
+                      <button ?disabled="${spaceWorking}">
+                        <i class="ph-bold ph-users-three"></i>
+                        Join shared library
+                      </button>
+                    </p>
+                  </form>
+                `
+                : html`
+                  <p class="caption">
+                    Connect your Atmosphere account above to set up userdata
+                    storage.
+                  </p>
+                `}
+            `}
+
+          ${recoveryCode
+            ? recoveryPanel(recoveryCode, recoverySaved, recoveryCopied)
+            : nothing}
+
+          ${joinRecovery && !joinRecoveryHidden
+            ? joinRecoveryPanel(joinRecovery, joinRecoveryCopied)
+            : nothing}
+        </section>
+
+        <hr>
+
+        <section>
           <h2>Publishing</h2>
           <p class="caption">
-            Publish your facets, playlists and collaborations while the
-            “Publish on the Atmosphere” feature is enabled.
+            Publish a copy of your facets, playlists and collaborations to your
+            Atmosphere account. This is separate from userdata storage and stays
+            off until you turn it on.
           </p>
 
           ${did
@@ -244,6 +790,48 @@ effect(() => {
                 : nothing}
 
               <div class="button-row">
+                ${!canPublish
+                  ? html`
+                    <button
+                      ?disabled="${working}"
+                      @click="${enablePublishing}"
+                    >
+                      <i class="ph-bold ph-shield-check"></i>
+                      ${publishing
+                        ? "Grant publishing permission"
+                        : "Start publishing"}
+                    </button>
+                  `
+                  : publishing
+                  ? html`
+                    <button
+                      ?disabled="${working}"
+                      @click="${disablePublishing}"
+                    >
+                      <i class="ph-bold ph-pause"></i>
+                      Stop publishing
+                    </button>
+                  `
+                  : html`
+                    <button
+                      ?disabled="${working}"
+                      @click="${enablePublishing}"
+                    >
+                      <i class="ph-bold ph-play"></i>
+                      Start publishing
+                    </button>
+                  `}
+                ${publishing && !canPublish
+                  ? html`
+                    <button
+                      ?disabled="${working}"
+                      @click="${disablePublishing}"
+                    >
+                      <i class="ph-bold ph-pause"></i>
+                      Stop publishing
+                    </button>
+                  `
+                  : nothing}
                 <button
                   ?disabled="${syncing || working}"
                   @click="${publishNow}"
@@ -253,7 +841,7 @@ effect(() => {
                       ? "ph-spinner animate-spin"
                       : "ph-cloud-arrow-up"}"
                   ></i>
-                  ${syncing ? "Publishing …" : "Publish now"}
+                  ${syncing ? "Publishing …" : "Publish once"}
                 </button>
               </div>
             `
@@ -264,11 +852,129 @@ effect(() => {
             `}
         </section>
 
-        <!-- Add further Atmosphere-powered features (e.g. spaces) here. -->
+        <dialog
+          id="atproto-stop-sharing"
+          @close="${() => ($stopSharingOpen.value = false)}"
+        >
+          <div class="dialog-header">
+            <strong>Stop sharing this library?</strong>
+          </div>
+          <div class="dialog-body">
+            ${spaceError
+              ? html`<div class="callout callout--danger">${spaceError}</div>`
+              : nothing}
+            <p>
+              This removes all ${spaceMembers.length} member${
+                spaceMembers.length === 1 ? "" : "s"
+              }. They lose access to this library, and you will have to add them
+              again and send new invite codes to share it again.
+            </p>
+            <p class="caption">
+              Stopping sharing creates a new library key and recovery code, and
+              re-encrypts the stored records, so members cannot read them any
+              more. Records they added stay in their own accounts.
+            </p>
+            <p class="caption">
+              You will be shown a new recovery code once; you do not need the
+              previous one. Save it before dismissing it.
+            </p>
+            ${encryption.state === "unlocked"
+              ? nothing
+              : html`
+                <p class="caption">
+                  Unlock the library before stopping sharing.
+                </p>
+              `}
+          </div>
+          <div class="dialog-footer">
+            <button type="button" @click="${cancelStopSharing}">Cancel</button>
+            <button
+              type="button"
+              class="button--danger"
+              ?disabled="${spaceWorking || encryption.state !== "unlocked"}"
+              @click="${disableSharing}"
+            >
+              ${spaceWorking ? "Stopping …" : "Stop sharing"}
+            </button>
+          </div>
+        </dialog>
+
+        <dialog
+          id="atproto-add-member"
+          @close="${() => ($addMemberOpen.value = false)}"
+        >
+          <div class="dialog-header">
+            <strong>Add a member</strong>
+          </div>
+          <form
+            id="atproto-add-member-form"
+            class="dialog-body"
+            @submit="${addMember}"
+          >
+            ${spaceError
+              ? html`<div class="callout callout--danger">${spaceError}</div>`
+              : nothing}
+            <label>
+              Handle or DID
+              <input
+                id="atproto-space-member"
+                placeholder="alice.test"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+            </label>
+            <p class="caption">
+              Add the member first. The invite code only grants access to
+              members on this list.
+            </p>
+          </form>
+          <div class="dialog-footer">
+            <button type="button" @click="${cancelAddMember}">Cancel</button>
+            <button
+              type="submit"
+              form="atproto-add-member-form"
+              class="button--brand"
+              ?disabled="${spaceWorking}"
+            >
+              Add member
+            </button>
+          </div>
+        </dialog>
       </div>
     `,
     main,
   );
+});
+
+/**
+ * Show or hide the stop-sharing confirmation with the signal.
+ */
+effect(() => {
+  const open = $stopSharingOpen.value;
+  const dialog = /** @type {HTMLDialogElement | null} */ (
+    document.querySelector("#atproto-stop-sharing")
+  );
+
+  if (!dialog) return;
+
+  if (open && !dialog.open) dialog.showModal();
+  else if (!open && dialog.open) dialog.close();
+});
+
+/**
+ * Show or hide the add-member dialog with the signal.
+ */
+effect(() => {
+  const open = $addMemberOpen.value;
+  const dialog = /** @type {HTMLDialogElement | null} */ (
+    document.querySelector("#atproto-add-member")
+  );
+
+  if (!dialog) return;
+
+  if (open && !dialog.open) dialog.showModal();
+  else if (!open && dialog.open) dialog.close();
 });
 
 /**
@@ -455,15 +1161,405 @@ function onKeyDown(e) {
   }
 }
 
+/**
+ * @param {string} code
+ * @param {boolean} saved
+ * @param {boolean} copied
+ */
+function recoveryPanel(code, saved, copied) {
+  return html`
+    <div class="callout recovery-callout">
+      <h3>Save your recovery code</h3>
+      <p class="caption">
+        This is the only way to read your library on a new device, or after
+        clearing this browser's data. It will not be shown again.
+      </p>
+      <pre class="recovery-code">${code}</pre>
+      <div class="button-row">
+        <button class="button--small" @click="${copyRecoveryCode}">
+          <i class="ph-bold ${copied ? "ph-check" : "ph-copy"}"></i>
+          ${copied ? "Copied" : "Copy"}
+        </button>
+        <button
+          class="button--small"
+          ?disabled="${!saved}"
+          @click="${dismissRecoveryCode}"
+        >
+          I saved it
+        </button>
+      </div>
+      <label class="create-form__checkbox-row">
+        <input
+          type="checkbox"
+          ?checked="${saved}"
+          @change="${onRecoverySavedChange}"
+        />
+        I saved the recovery code somewhere safe
+      </label>
+    </div>
+  `;
+}
+
+/**
+ * @param {string} code
+ * @param {boolean} copied
+ */
+function joinRecoveryPanel(code, copied) {
+  return html`
+    <div class="callout recovery-callout">
+      <h3>Save your shared-library recovery code</h3>
+      <p class="caption">
+        This recovers your access to the shared library on a new device. It will
+        not be shown again. If you joined this library before, this code
+        replaces your previous one for current records.
+      </p>
+      <pre class="recovery-code">${code}</pre>
+      <div class="button-row">
+        <button class="button--small" @click="${copyJoinRecovery}">
+          <i class="ph-bold ${copied ? "ph-check" : "ph-copy"}"></i>
+          ${copied ? "Copied" : "Copy"}
+        </button>
+        <button class="button--small" @click="${dismissJoinRecovery}">
+          I saved it
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Run a Spaces action with shared busy/error state.
+ *
+ * @param {() => Promise<void>} fn
+ */
+async function withSpaceAction(fn) {
+  if ($spaceWorking.value) return;
+
+  $spaceError.value = null;
+  $spaceNotice.value = null;
+  $spaceWorking.value = true;
+
+  try {
+    await fn();
+  } catch (err) {
+    $spaceError.value = err instanceof Error
+      ? err.message
+      : "The Spaces action failed";
+  } finally {
+    $spaceWorking.value = false;
+  }
+}
+
+async function connectSpace() {
+  const identifier = account.handle() ?? account.did();
+  if (!identifier) return;
+
+  await withSpaceAction(async () => {
+    localStorage.setItem(USE_SPACE_KEY, "true");
+
+    try {
+      await spaces.login(identifier);
+    } catch (err) {
+      // The redirect never started, so nothing will resume the intent.
+      localStorage.removeItem(USE_SPACE_KEY);
+      throw err;
+    }
+  });
+}
+
+async function disconnectSpace() {
+  await withSpaceAction(async () => {
+    if (outputOrchestrator.selected()?.id === SPACES_OUTPUT_ID) {
+      await outputOrchestrator.deselect();
+    }
+    await spaces.logout();
+  });
+}
+
+async function selectSpace() {
+  await withSpaceAction(async () => {
+    await outputOrchestrator.select(SPACES_OUTPUT_ID);
+  });
+}
+
+async function disableSharing() {
+  await withSpaceAction(async () => {
+    const { recoveryCode } = await spaces.disableSharing();
+
+    $stopSharingOpen.value = false;
+    $inviteCode.value = null;
+    $inviteCopied.value = false;
+    $recoveryCode.value = recoveryCode;
+    $recoverySaved.value = false;
+    $recoveryCopied.value = false;
+    $spaceNotice.value =
+      "Sharing stopped. Save the new recovery code below; add members and invite them again to reshare.";
+  });
+}
+
+function openStopSharing() {
+  $spaceError.value = null;
+  $stopSharingOpen.value = true;
+}
+
+function cancelStopSharing() {
+  $stopSharingOpen.value = false;
+}
+
+/** @param {SubmitEvent} e */
+async function addMember(e) {
+  e.preventDefault();
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
+  );
+  const identifier = input?.value?.trim().replace(/^@/, "");
+  if (!identifier) return;
+
+  await withSpaceAction(async () => {
+    await spaces.addMember(identifier);
+    $addMemberOpen.value = false;
+    $spaceNotice.value = `Added ${identifier}.`;
+  });
+}
+
+function openAddMember() {
+  $spaceError.value = null;
+  $addMemberOpen.value = true;
+
+  queueMicrotask(() => {
+    const input = document.querySelector("#atproto-space-member");
+    if (input instanceof HTMLInputElement) {
+      input.value = "";
+      input.focus();
+    }
+  });
+}
+
+function cancelAddMember() {
+  $addMemberOpen.value = false;
+}
+
+/** @param {string} did */
+async function removeMember(did) {
+  await withSpaceAction(async () => {
+    await spaces.removeMember(did);
+    $spaceNotice.value = "Member removed.";
+  });
+}
+
+async function createInvite() {
+  await withSpaceAction(async () => {
+    const code = await spaces.createInvite();
+
+    $inviteCode.value = code;
+    $inviteCopied.value = false;
+
+    try {
+      await navigator.clipboard.writeText(code);
+      flashCopied($inviteCopied);
+    } catch {
+      // The code is shown; the user can copy it manually.
+    }
+  });
+}
+
+async function copyInvite() {
+  const code = $inviteCode.value;
+  if (!code) return;
+
+  try {
+    await navigator.clipboard.writeText(code);
+    flashCopied($inviteCopied);
+  } catch {
+    $spaceError.value = "Could not copy the code; select it manually.";
+  }
+}
+
+/** @param {SubmitEvent} e */
+async function joinShared(e) {
+  e.preventDefault();
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
+  );
+  const code = input?.value?.trim();
+  if (!code) return;
+
+  const identifier = account.handle() ?? account.did();
+  if (!identifier) return;
+
+  localStorage.setItem(USE_SPACE_KEY, "true");
+
+  await withSpaceAction(async () => {
+    await spaces.join(identifier, code);
+  });
+}
+
+async function leaveShared() {
+  await withSpaceAction(async () => {
+    if (outputOrchestrator.selected()?.id === SPACES_OUTPUT_ID) {
+      await outputOrchestrator.deselect();
+    }
+
+    await spaces.leave();
+  });
+}
+
+/** @param {string} rkey */
+async function restoreHidden(rkey) {
+  await withSpaceAction(async () => {
+    await spaces.unhide(rkey);
+    $spaceNotice.value = "Item restored.";
+
+    // The local-first wrapper keeps a copy of the merged view. Reload it so
+    // the restored foreign record reappears without a full page reload.
+    const selected = outputOrchestrator.selected();
+    if (selected?.id === SPACES_OUTPUT_ID) {
+      await Promise.all([
+        selected.collaborations.reload?.(),
+        selected.facets.reload?.(),
+        selected.playlistItems.reload?.(),
+        selected.tracks.reload?.(),
+      ]);
+    }
+  });
+}
+
+/**
+ * Flash a copy confirmation in the button instead of adding a notice, which
+ * would shift the layout.
+ *
+ * @param {{ value: boolean }} flag
+ */
+function flashCopied(flag) {
+  flag.value = true;
+  setTimeout(() => {
+    flag.value = false;
+  }, 1600);
+}
+
+async function copyJoinRecovery() {
+  const code = spaces.joinRecovery();
+  if (!code) return;
+
+  try {
+    await navigator.clipboard.writeText(code);
+    flashCopied($joinRecoveryCopied);
+  } catch {
+    $spaceError.value = "Could not copy the code; select it manually.";
+  }
+}
+
+function dismissJoinRecovery() {
+  $joinRecoveryHidden.value = true;
+  $joinRecoveryCopied.value = false;
+}
+
+async function enableSpaceEncryption() {
+  await withSpaceAction(async () => {
+    const { recoveryCode } = await spaces.enableEncryption();
+
+    $recoveryCode.value = recoveryCode;
+    $recoverySaved.value = false;
+    $recoveryCopied.value = false;
+    $spaceNotice.value = "Encryption enabled. Save the recovery code below.";
+
+    await outputOrchestrator.select(SPACES_OUTPUT_ID);
+  });
+}
+
+async function unlockSpaceWithPasskey() {
+  await withSpaceAction(async () => {
+    await spaces.unlock({ method: "passkey" });
+    $spaceNotice.value = "Library unlocked.";
+    await outputOrchestrator.select(SPACES_OUTPUT_ID);
+  });
+}
+
+/** @param {SubmitEvent} e */
+async function unlockSpaceWithRecovery(e) {
+  e.preventDefault();
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
+  );
+  const code = input?.value?.trim();
+  if (!code) return;
+
+  await withSpaceAction(async () => {
+    await spaces.unlock({ method: "recovery", code });
+    if (input) input.value = "";
+    $spaceNotice.value = "Library unlocked.";
+    await outputOrchestrator.select(SPACES_OUTPUT_ID);
+  });
+}
+
+async function addSpacePasskey() {
+  await withSpaceAction(async () => {
+    await spaces.addPasskey();
+    $spaceNotice.value = "Passkey added.";
+  });
+}
+
+async function copyRecoveryCode() {
+  const code = $recoveryCode.value;
+  if (!code) return;
+
+  try {
+    await navigator.clipboard.writeText(code);
+    flashCopied($recoveryCopied);
+  } catch {
+    $spaceError.value = "Could not copy the code; select it manually.";
+  }
+}
+
+/** @param {Event} e */
+function onRecoverySavedChange(e) {
+  $recoverySaved.value = /** @type {HTMLInputElement} */ (e.currentTarget)
+    .checked;
+}
+
+function dismissRecoveryCode() {
+  if (!$recoverySaved.value) return;
+  $recoveryCode.value = null;
+  $recoverySaved.value = false;
+  $recoveryCopied.value = false;
+  $spaceNotice.value = null;
+}
+
 async function publishNow() {
   $error.value = null;
   $working.value = true;
 
   try {
     await account.publish();
+  } catch (err) {
+    $error.value = err instanceof Error
+      ? err.message
+      : "Could not publish";
   } finally {
     $working.value = false;
   }
+}
+
+async function enablePublishing() {
+  $error.value = null;
+  $working.value = true;
+
+  try {
+    await account.enablePublishing();
+  } catch (err) {
+    $error.value = err instanceof Error
+      ? err.message
+      : "Could not start publishing";
+  } finally {
+    $working.value = false;
+  }
+}
+
+function disablePublishing() {
+  account.disablePublishing();
 }
 
 async function disconnect() {

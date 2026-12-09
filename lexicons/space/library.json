@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "sh.diffuse.output.library",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "title": "Diffuse library",
+      "collections": [
+        "sh.diffuse.output.facet",
+        "sh.diffuse.output.playlistItem",
+        "sh.diffuse.output.track",
+        "sh.diffuse.output.collaboration",
+        "sh.diffuse.output.trackBundle",
+        "sh.diffuse.output.playlistItemBundle",
+        "sh.diffuse.output.keyring",
+        "sh.diffuse.output.hidden"
+      ]
+    }
+  }
+}

@@ -309,6 +309,12 @@ export default {
         "Stores output into the local indexedDB. Supports any type of data that indexedDB supports.",
     },
     {
+      url: "components/output/raw/atproto-spaces/element.js",
+      title: "Raw / AT Protocol Spaces",
+      desc:
+        "Stores output data in a personal AT Protocol Space using the sh.diffuse.output.* lexicons. Bundles tracks and playlist items into CBOR blob records, keeps facets/collaborations per item, and encrypts track URIs with a device/recovery key. Settings live in a separate private settings Space.",
+    },
+    {
       url: "components/output/raw/firkin/encrypted/incremental-loro/element.js",
       title: "Raw / Firkin / Encrypted / Incremental Loro",
       desc:
@@ -369,6 +375,13 @@ export default {
       title: "Output / Bytes / DASL Sync",
       desc:
         "Syncs data between local and remote using CID-based diffing and performs union merges with tombstone tracking when both sides have diverged.",
+    },
+    {
+      url:
+        "components/transformer/output/raw/atproto-spaces-sync/element.js",
+      title: "Output / Raw / AT Protocol Spaces Sync",
+      desc:
+        "Wraps the AT Protocol Spaces output with a local IndexedDB copy and union-merges it with the Space by record id, using updatedAt as a tiebreaker. Settings pass through to the raw output's private settings Space instead of the library cache.",
     },
     {
       url: "components/transformer/output/bytes/json/element.js",
@@ -466,6 +479,36 @@ export default {
       url: "definitions/output/trackBundle.json",
       title: "Output / Track Bundle",
       desc: "A bundle of tracks.",
+    },
+    {
+      url: "definitions/space/library.json",
+      title: "Space / Library",
+      desc:
+        "The personal AT Protocol Space type that holds the Diffuse library collections.",
+    },
+    {
+      url: "definitions/space/settings.json",
+      title: "Space / Settings",
+      desc:
+        "The private per-account AT Protocol Space type that holds synced settings and their keyring. It is never shared with library members.",
+    },
+    {
+      url: "definitions/space/epoch.json",
+      title: "Space / Epoch",
+      desc:
+        "The current key epoch for a shared library, written by the Space authority.",
+    },
+    {
+      url: "definitions/output/keyring.json",
+      title: "Space / Keyring",
+      desc:
+        "Wrapped data-key entries for optional library encryption.",
+    },
+    {
+      url: "definitions/output/hidden.json",
+      title: "Space / Hidden",
+      desc:
+        "Per-account suppressions: records removed from a shared-library view.",
     },
   ],
 };

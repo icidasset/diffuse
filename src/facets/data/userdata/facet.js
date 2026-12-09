@@ -32,6 +32,7 @@ if (outputOrchestrator.hasSelected() && !outputOrchestrator.selected()) {
 
 /** @type {Record<string, string>} */
 const ICONS = {
+  "Atmosphere": "cloud-moon",
   "Local": "devices",
   "Firkin": "scales",
   "S3": "amazon-logo",
