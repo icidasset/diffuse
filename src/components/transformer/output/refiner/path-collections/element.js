@@ -1,6 +1,8 @@
 import { computed, signal } from "~/common/signal.js";
 import { OutputTransformer } from "../../base.js";
 import { defineElement } from "~/common/element.js";
+import * as URI from "fast-uri";
+import { isEphemeral } from "~/common/ephemeral.js";
 
 /**
  * @import {PlaylistItem, Track} from "~/definitions/types.d.ts"
@@ -19,7 +21,12 @@ const ID_PREFIX = "path-collections";
 ////////////////////////////////////////////
 
 /**
- * Generates a playlist per path segment from the library tracks.
+ * Generates a playlist per path segment from the durable library tracks.
+ *
+ * Playlists only take their name from real folder structure. Ephemeral tracks
+ * are skipped (they are device-local records, e.g. files in the ephemeral
+ * cache), as are Firkin blob URIs: `firkin://<host>/blob/<cid>[/<name>]` is a
+ * flat, content-addressed namespace rather than folders.
  *
  * This is a derived source: the items are computed on every read and never
  * stored. Removing the transformer removes its playlists.
@@ -86,11 +93,11 @@ class PathCollectionsTransformer extends OutputTransformer {
 }
 
 /**
- * One ephemeral playlist item per track: the playlist is named after the
- * track's nth path part, and the item matches exactly that track (criteria
- * only support exact equality). Grouping the items by their `playlist` name
- * (see `Playlist.gather`) then yields one playlist per path part containing
- * all of its tracks.
+ * One ephemeral playlist item per durable track: the playlist is named after
+ * the track's nth path part, and the item matches exactly that track
+ * (criteria only support exact equality). Grouping the items by their
+ * `playlist` name (see `Playlist.gather`) then yields one playlist per path
+ * part containing all of its tracks.
  *
  * @param {Track[]} tracks
  * @param {number} pathPart
@@ -101,6 +108,10 @@ function createEphemeralItems(tracks, pathPart) {
   const items = [];
 
   tracks.forEach((track) => {
+    // Ephemeral tracks are device-local records (e.g. files in the cache);
+    // they have no shared folder structure to derive a playlist from.
+    if (isEphemeral(track)) return;
+
     const segment = pathSegment(track.uri, pathPart);
     if (!segment) return;
 
@@ -123,8 +134,22 @@ function createEphemeralItems(tracks, pathPart) {
  */
 function pathSegment(uri, pathPart) {
   try {
-    const url = new URL(uri);
-    const segment = url.pathname.split("/").filter(Boolean)[pathPart - 1];
+    // Parse with `fast-uri`, not `new URL`: browsers don't parse an authority
+    // for non-special schemes like `firkin:` or `s3:`, which would put the
+    // host (and any userinfo) in the path.
+    const parsed = URI.parse(uri);
+    if (!parsed.scheme) return undefined;
+
+    // Firkin files live in a flat, content-addressed blob namespace
+    // (`firkin://<host>/blob/<cid>[/<name>]`). Every segment there is internal,
+    // so there is no folder structure to derive a playlist from.
+    if (parsed.scheme === "firkin" && parsed.path?.startsWith("/blob/")) {
+      return undefined;
+    }
+
+    const segment = (parsed.path ?? "").split("/").filter(Boolean)[
+      pathPart - 1
+    ];
 
     if (!segment) return undefined;
 

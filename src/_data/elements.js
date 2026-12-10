@@ -416,7 +416,7 @@ export default {
         "components/transformer/output/refiner/path-collections/element.js",
       title: "Output / Refiner / Path Collections",
       desc:
-        "Generates ephemeral playlists from the library tracks on every read. The 1-based path part can be set using the `path-part` attribute (defaults to the first); percent-encoded parts are decoded. Items are never stored.",
+        "Generates ephemeral playlists from the durable library tracks on every read. Ephemeral tracks and Firkin's flat blob URIs are skipped, so playlists only take their name from real folder structure. The 1-based path part can be set using the `path-part` attribute (defaults to the first); percent-encoded parts are decoded. Items are never stored.",
     },
     {
       url: "components/transformer/output/string/json/element.js",

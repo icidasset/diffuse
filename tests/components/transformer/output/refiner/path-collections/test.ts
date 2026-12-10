@@ -168,6 +168,86 @@ describe("components/transformer/output/refiner/path-collections", () => {
     expect(result).toEqual(["ambient", "techno . minimal . acid"]);
   });
 
+  it("skips ephemeral cache tracks", async () => {
+    const result = await testWeb(async () => {
+      const idbMod = await import(
+        "~/components/output/polymorphic/indexed-db/element.js"
+      );
+      const mod = await import(
+        "~/components/transformer/output/refiner/path-collections/element.js"
+      );
+
+      const output = new idbMod.CLASS();
+      output.id = "test-idb-ephemeral-skip";
+      document.body.append(output);
+
+      const t = new mod.CLASS();
+      t.setAttribute("output-selector", "#test-idb-ephemeral-skip");
+      document.body.append(t);
+
+      await t.tracks.save([
+        {
+          $type: "sh.diffuse.output.track",
+          id: "t1",
+          uri: "https://example.com/music/track1.mp3",
+        },
+        {
+          $type: "sh.diffuse.output.track",
+          id: "cached",
+          uri: "ephemeral+cache://bafyone/music/track2.mp3",
+          ephemeral: true,
+        },
+      ]);
+      await output.playlistItems.save([]);
+
+      const col = t.playlistItems.collection();
+      if (col.state !== "loaded") return null;
+      return (col.data as Array<{ ephemeral?: boolean; id: string }>)
+        .filter((p) => p.ephemeral)
+        .map((p) => p.id);
+    });
+
+    expect(result).toEqual(["path-collections/t1"]);
+  });
+
+  it("skips the flat Firkin blob namespace", async () => {
+    const result = await testWeb(async () => {
+      const idbMod = await import(
+        "~/components/output/polymorphic/indexed-db/element.js"
+      );
+      const mod = await import(
+        "~/components/transformer/output/refiner/path-collections/element.js"
+      );
+
+      const output = new idbMod.CLASS();
+      output.id = "test-idb-firkin-blob";
+      document.body.append(output);
+
+      const t = new mod.CLASS();
+      t.setAttribute("path-part", "2");
+      t.setAttribute("output-selector", "#test-idb-firkin-blob");
+      document.body.append(t);
+
+      await t.tracks.save([
+        {
+          $type: "sh.diffuse.output.track",
+          id: "firkin-blob",
+          // `firkin://<host>/blob/<cid>[/<name>]` is not folder structure.
+          uri: "firkin://example.com/blob/some-folder/track.mp3",
+        },
+      ]);
+      await output.playlistItems.save([]);
+
+      const col = t.playlistItems.collection();
+      if (col.state !== "loaded") return null;
+      return (col.data as Array<{ ephemeral?: boolean }>).filter((p) =>
+        p.ephemeral
+      ).length;
+    });
+
+    expect(result).toBe(0);
+  });
+
   it("ephemeral items do not include tracks with URI that has no path segment", async () => {
     const result = await testWeb(async () => {
       const idbMod = await import(

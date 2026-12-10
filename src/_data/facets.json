@@ -267,7 +267,7 @@
     "title": "Path Playlists",
     "kind": "prelude",
     "category": "Data",
-    "desc": "Automatically generate playlists from the folder structure of your audio sources. Each unique first path part of a track's URI becomes a playlist containing its tracks. These playlists are generated on the fly and are not stored. Edit the `PATH_PART` code to change which path part to use as the unique playlist name."
+    "desc": "Automatically generate playlists from the folder structure of your audio sources. Each unique first path part of a track's URI becomes a playlist containing its tracks. Cache tracks (ephemeral local files) and Firkin blob URIs (which have no folder structure) are skipped. These playlists are generated on the fly and are not stored. Edit the `PATH_PART` code to change which path part to use as the unique playlist name."
   },
   {
     "url": "facets/data/playlists/index.tile",
