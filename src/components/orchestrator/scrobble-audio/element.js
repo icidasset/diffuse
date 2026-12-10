@@ -206,8 +206,9 @@ class ScrobbleAudioOrchestrator extends BroadcastableDiffuseElement {
     try {
       await this.scrobble?.scrobble(track, startedAt, { duration: Math.round(durationSec * 1000) });
     } catch (err) {
+      // Scrobbling is attempted at most once per play. Retrying here would
+      // duplicate the play on the services that already succeeded.
       console.warn("Scrobble failed", err);
-      this.#scrobbled = false;
     }
   }
 }

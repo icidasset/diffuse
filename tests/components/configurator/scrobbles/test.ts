@@ -171,4 +171,43 @@ describe("components/configurator/scrobbles", () => {
 
     expect(result).toEqual(["auth"]);
   });
+
+  it("scrobble resolves even when one scrobbler fails", async () => {
+    const result = await testWeb(async () => {
+      const mod = await import(
+        "~/components/configurator/scrobbles/element.js"
+      );
+      const configurator = new mod.CLASS();
+
+      const calls: string[] = [];
+
+      const ok = document.createElement("div");
+      (ok as any).isAuthenticated = () => true;
+      (ok as any).nowPlaying = async () => {};
+      (ok as any).scrobble = async () => { calls.push("ok"); };
+
+      const bad = document.createElement("div");
+      (bad as any).isAuthenticated = () => true;
+      (bad as any).nowPlaying = async () => {};
+      (bad as any).scrobble = async () => {
+        calls.push("bad");
+        throw new Error("boom");
+      };
+
+      configurator.appendChild(ok);
+      configurator.appendChild(bad);
+      document.body.append(configurator);
+
+      const track = {
+        $type: "sh.diffuse.output.track" as const,
+        id: "t1",
+        uri: "https://example.com/audio.mp3",
+      };
+
+      await configurator.scrobble(track, Date.now());
+      return calls;
+    });
+
+    expect(result).toEqual(["ok", "bad"]);
+  });
 });

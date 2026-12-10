@@ -52,8 +52,9 @@ class ScrobblesConfigurator extends DiffuseElement {
    * @param {Track} track
    */
   async nowPlaying(track) {
-    return await Promise.all(
-      this.#activeScrobblers().map((s) => s.nowPlaying(track)),
+    return await this.#settle(
+      "nowPlaying",
+      (scrobbler) => scrobbler.nowPlaying(track),
     );
   }
 
@@ -63,9 +64,36 @@ class ScrobblesConfigurator extends DiffuseElement {
    * @param {{ duration?: number }} [options] duration in milliseconds
    */
   async scrobble(track, startedAt, options) {
-    return await Promise.all(
-      this.#activeScrobblers().map((s) => s.scrobble(track, startedAt, options)),
+    return await this.#settle(
+      "scrobble",
+      (scrobbler) => scrobbler.scrobble(track, startedAt, options),
     );
+  }
+
+  // SETTLE
+
+  /**
+   * Run a scrobble action on every active scrobbler without letting one
+   * failure reject the whole batch. If the batch rejected, the caller would
+   * retry it and duplicate the plays that already succeeded.
+   *
+   * @param {string} action
+   * @param {(scrobbler: ScrobbleElement) => Promise<unknown>} fn
+   */
+  async #settle(action, fn) {
+    const scrobblers = this.#activeScrobblers();
+    const results = await Promise.allSettled(scrobblers.map(fn));
+
+    results.forEach((result, index) => {
+      if (result.status === "rejected") {
+        console.warn(
+          `${action} failed for ${scrobblers[index].localName}`,
+          result.reason,
+        );
+      }
+    });
+
+    return results;
   }
 
   // MISC
