@@ -346,7 +346,11 @@
     },
     "serve": {
       "description": "Run and serve the site for development",
-      "command": "static-web-server -p 3000 --root dist/",
+      "command": "static-web-server -p 3000 --root dist/"
+    },
+    "serve:upgrade": {
+      "description": "Serve a simulated multi-version deployment to test the upgrade dialog",
+      "command": "deno run --allow-read --allow-net --allow-env ./tasks/serve-upgrade.ts"
     },
     "test:doc": {
       "description": "Run documentation tests",

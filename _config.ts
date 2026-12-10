@@ -16,9 +16,11 @@ import { nodeModulesPolyfillPlugin } from "esbuild-plugins-node-modules-polyfill
 import { wasmLoader } from "esbuild-plugin-wasm";
 import autoprefixer from "autoprefixer";
 import cssnano from "cssnano";
+import { marked } from "marked";
 
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip-js/zip-js";
 
+import { parseChangelog } from "~/common/changelog.js";
 import { create as createCID } from "~/common/cid.js";
 import { generateManifest } from "./tasks/cem.js";
 
@@ -511,6 +513,34 @@ site.addEventListener(
   "afterBuild",
   () => generateManifest(import.meta.dirname!),
 );
+
+////////////////////////////////////////////
+// CHANGELOG
+////////////////////////////////////////////
+
+// Parse `CHANGELOG.md` at build time and publish it as `changelog.json`, which
+// powers the upgrade dialog. Inline Markdown is rendered here so the dialog
+// doesn't need to ship a Markdown parser.
+const changelog = parseChangelog(Deno.readTextFileSync("./CHANGELOG.md"))
+  .map((entry) => ({
+    ...entry,
+    items: entry.items.map((item) => ({
+      ...item,
+      html: marked.parseInline(item.text, { async: false }),
+    })),
+  }));
+
+function writeChangelog() {
+  Deno.writeTextFileSync(
+    "dist/changelog.json",
+    JSON.stringify({ entries: changelog }),
+  );
+}
+
+// Registered before `writeFileTree` below, so `changelog.json` is included in
+// the offline file tree.
+site.addEventListener("afterBuild", writeChangelog);
+site.addEventListener("afterUpdate", writeChangelog);
 
 ////////////////////////////////////////////
 // FILE TREE

@@ -5,6 +5,10 @@ import {
   satisfies,
   tryParseRange,
 } from "@std/semver";
+import { html, render } from "lit-html";
+import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
+
+import { getChangelogBetween, isMajorUpgrade } from "~/common/changelog.js";
 
 /**
  * Given the current URL segment and the latest known artifact, returns whether
@@ -329,13 +333,282 @@ function removeLoadingAnimation(status) {
 
 /**
  * @param {Element} status
- * @param {{ usesCid: boolean, isLatest: boolean }} options
+ * @param {{
+ *   usesCid: boolean,
+ *   isLatest: boolean,
+ *   targetVersion: string | null,
+ *   onUpgrade: (href: string) => void,
+ * }} options
  */
-function updateUpgradeLink(status, { usesCid, isLatest }) {
-  status.querySelectorAll(`[href="/latest/"]`).forEach((a) => {
+function updateUpgradeLink(
+  status,
+  { usesCid, isLatest, targetVersion, onUpgrade },
+) {
+  status.querySelectorAll("[data-upgrade-link]").forEach((element) => {
+    const a = /** @type {HTMLAnchorElement} */ (element);
+
     if (usesCid) a.setAttribute("href", "/latest/hash/");
-    if (!isLatest) setTimeout(() => a.classList.remove("hidden"), 750);
+    if (targetVersion) a.title = `Upgrade to v${targetVersion}`;
+
+    if (!isLatest) {
+      setTimeout(() => a.classList.remove("hidden"), 750);
+
+      a.addEventListener("click", (event) => {
+        if (
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        onUpgrade(a.href);
+      });
+    }
   });
+}
+
+////////////////////////////////////////////
+// UPGRADE DIALOG
+////////////////////////////////////////////
+
+/**
+ * @typedef {{ text: string, html?: string, breaking: boolean }} ChangelogItem
+ * @typedef {{ version: string, items: ChangelogItem[] }} ChangelogEntry
+ *
+ * @typedef {Object} UpgradeContext
+ * @property {string} currentVersion
+ * @property {string | null} currentLabel
+ * @property {string | null} targetLabel
+ * @property {string} upgradeHref
+ */
+
+/** @type {HTMLDialogElement | null} */
+let upgradeDialog = null;
+
+/** @type {Promise<ChangelogEntry[]> | null} */
+let changelogPromise = null;
+
+function closeUpgradeDialog() {
+  upgradeDialog?.close();
+}
+
+/**
+ * @returns {HTMLDialogElement}
+ */
+function ensureUpgradeDialog() {
+  if (upgradeDialog) return upgradeDialog;
+
+  const dialog = document.createElement("dialog");
+  dialog.id = "upgrade-dialog";
+  dialog.className = "upgrade-dialog";
+  dialog.setAttribute("aria-label", "Upgrade Diffuse");
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+
+  document.body.appendChild(dialog);
+  upgradeDialog = dialog;
+
+  return dialog;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is ChangelogEntry}
+ */
+function isChangelogEntry(value) {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      typeof Reflect.get(value, "version") === "string" &&
+      Array.isArray(Reflect.get(value, "items")),
+  );
+}
+
+/**
+ * @param {unknown} data
+ * @returns {ChangelogEntry[]}
+ */
+function changelogEntriesFrom(data) {
+  if (Array.isArray(data)) return data.filter(isChangelogEntry);
+
+  if (data && typeof data === "object") {
+    const entries = Reflect.get(data, "entries");
+    if (Array.isArray(entries)) return entries.filter(isChangelogEntry);
+  }
+
+  return [];
+}
+
+/**
+ * @param {URL} url
+ * @returns {Promise<ChangelogEntry[]>}
+ */
+async function fetchChangelog(url) {
+  const response = await fetch(url, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`${response.status}`);
+  return changelogEntriesFrom(await response.json());
+}
+
+/**
+ * Load the changelog from the latest deployment, falling back to this
+ * version's copy. Resolves to an empty list when neither is available.
+ *
+ * @returns {Promise<ChangelogEntry[]>}
+ */
+function loadChangelog() {
+  if (changelogPromise) return changelogPromise;
+
+  changelogPromise = fetchChangelog(
+    new URL("/latest/changelog.json", location.origin),
+  )
+    .catch(() => fetchChangelog(new URL("changelog.json", document.baseURI)))
+    .catch(() => []);
+
+  return changelogPromise;
+}
+
+/**
+ * @param {UpgradeContext} context
+ */
+function upgradeDialogFooter(context) {
+  const current = context.currentLabel
+    ? `v${context.currentLabel}`
+    : "this version";
+
+  return html`
+    <footer class="upgrade-dialog__footer">
+      <button
+        type="button"
+        class="button button--subtle"
+        @click=${closeUpgradeDialog}
+      >
+        Stay on ${current}
+      </button>
+      <a class="button button--bg-accent" href=${context.upgradeHref}>
+        Upgrade
+      </a>
+    </footer>
+  `;
+}
+
+/**
+ * @param {ChangelogItem} item
+ */
+function changelogItemContent(item) {
+  return item.html ? unsafeHTML(item.html) : item.text;
+}
+
+/**
+ * Open the upgrade dialog, show the changes since the current version, and let
+ * the user confirm the upgrade.
+ *
+ * @param {{
+ *   currentVersion: string,
+ *   currentLabel: string | null,
+ *   targetLabel: string | null,
+ *   upgradeHref: string,
+ * }} options
+ */
+async function openUpgradeDialog(options) {
+  /** @type {UpgradeContext} */
+  const context = { ...options };
+
+  const dialog = ensureUpgradeDialog();
+
+  render(
+    html`
+      <div class="upgrade-dialog__layout">
+        <div class="upgrade-dialog__body">
+          <p class="with-icon" style="font-size: var(--fs-sm)">
+            <i class="ph-bold ph-spinner animate-spin"></i>
+            Loading changes…
+          </p>
+        </div>
+        ${upgradeDialogFooter(context)}
+      </div>
+    `,
+    dialog,
+  );
+
+  if (!dialog.open) dialog.showModal();
+
+  const entries = await loadChangelog();
+  const changes = getChangelogBetween(
+    entries,
+    options.currentVersion,
+    options.targetLabel,
+  );
+  const majorUpgrade = isMajorUpgrade(
+    options.currentVersion,
+    options.targetLabel,
+  );
+
+  const breaking = changes.flatMap((entry) =>
+    entry.items.filter((item) => item.breaking)
+  );
+
+  const remaining = changes
+    .map((entry) => ({
+      ...entry,
+      items: entry.items.filter((item) => !item.breaking),
+    }))
+    .filter((entry) => entry.items.length > 0);
+
+  render(
+    html`
+      <div class="upgrade-dialog__layout">
+        <div class="upgrade-dialog__body">
+          ${breaking.length > 0
+            ? html`
+              <section class="upgrade-dialog__breaking">
+                <h3>
+                  <i class="ph-fill ph-warning"></i>
+                  Breaking changes
+                </h3>
+                <ul>
+                  ${breaking.map((item) => html`
+                    <li>${changelogItemContent(item)}</li>
+                  `)}
+                </ul>
+              </section>
+            `
+            : majorUpgrade
+            ? html`
+              <p class="upgrade-dialog__warning">
+                <i class="ph-fill ph-warning"></i>
+                <span>
+                  This upgrade crosses a major version. Some things may work
+                  differently, so review the changes before upgrading.
+                </span>
+              </p>
+            `
+            : null}
+
+          ${remaining.length > 0
+            ? remaining.map((entry) => html`
+              <div class="upgrade-dialog__release">
+                <h4>${entry.version}</h4>
+                <ul>
+                  ${entry.items.map((item) => html`
+                    <li>${changelogItemContent(item)}</li>
+                  `)}
+                </ul>
+              </div>
+            `)
+            : changes.length === 0
+            ? html`
+              <p class="upgrade-dialog__empty">
+                No release notes are available for this upgrade yet.
+              </p>
+            `
+            : null}
+        </div>
+        ${upgradeDialogFooter(context)}
+      </div>
+    `,
+    dialog,
+  );
 }
 
 const VERSION_STORAGE_KEY = "diffuse/last-version-used";
@@ -355,31 +628,50 @@ function recordVersion(version) {
 }
 
 /**
+ * Hide the status links that only work on versioned artifact deployments, and
+ * show the build-time version instead.
+ */
+function hideArtifactStatus() {
+  document.querySelectorAll("#status a[data-artifacts-link]").forEach((el) => {
+    el.classList.add("hidden");
+  });
+
+  document.querySelectorAll("#version").forEach((version) => {
+    version.textContent = `v${version.getAttribute("data-fallback")}`;
+  });
+}
+
+/**
  * Setup version upgrade (only works with `diffuse-artifacts` deployments)
  */
 export async function versionUpgrade() {
   const isDiffuseDomain = document.location.hostname.endsWith("diffuse.sh");
-
-  if (!isDiffuseDomain) {
-    document.querySelectorAll("#status a").forEach((el) => {
-      el.classList.add("hidden");
-    });
-
-    document.querySelectorAll("#version").forEach((version) => {
-      version.textContent = `v${version.getAttribute("data-fallback")}`
-    });
-
-    return;
-  }
-
   const versionOrCid =
     document.location.pathname.slice(1).split("/")[0]?.toLowerCase() ?? "";
   const usesCid = versionOrCid.startsWith("bafy");
+
+  // Avoid probing for an artifact manifest on ordinary unversioned local dev
+  // pages (e.g. `/dashboard/`). On `diffuse.sh` we always try, because `/` and
+  // version aliases don't look like releases.
+  const looksVersioned = /^(bafy|\d|latest$)/.test(versionOrCid);
+  if (!isDiffuseDomain && !looksVersioned) {
+    hideArtifactStatus();
+    return;
+  }
 
   const { default: artifacts } = await import(
     `${document.location.origin}/artifacts.json`,
     { with: { type: "json" } }
   ).catch(() => ({ default: {} }));
+
+  // A non-empty artifact manifest means version upgrades are available. This
+  // is what `diffuse.sh` provides, and it also enables the local
+  // `deno task serve:upgrade` demo, which serves a versioned URL.
+  const hasArtifacts = Object.keys(artifacts).length > 0;
+  if (!isDiffuseDomain && !hasArtifacts) {
+    hideArtifactStatus();
+    return;
+  }
 
   const currentIsStable = canParse(versionOrCid) &&
     !parseSemver(versionOrCid).prerelease?.length;
@@ -394,13 +686,26 @@ export async function versionUpgrade() {
     excludeNightlies: true,
   });
   const isLatest = checkIsLatest(versionOrCid, lastArtifact);
+  const versionLabel = getVersionLabel(versionOrCid, artifacts);
+  const targetVersion = lastArtifact?.version ?? null;
 
   document.querySelectorAll("#status").forEach((status) => {
     removeLoadingAnimation(status);
-    updateUpgradeLink(status, { usesCid, isLatest });
+    updateUpgradeLink(status, {
+      usesCid,
+      isLatest,
+      targetVersion,
+      onUpgrade: (upgradeHref) => {
+        void openUpgradeDialog({
+          currentVersion: versionLabel ?? versionOrCid,
+          currentLabel: versionLabel,
+          targetLabel: targetVersion,
+          upgradeHref,
+        });
+      },
+    });
   });
 
-  const versionLabel = getVersionLabel(versionOrCid, artifacts);
   if (versionOrCid) recordVersion(versionOrCid);
 
   document.querySelectorAll("#version").forEach((version) => {
