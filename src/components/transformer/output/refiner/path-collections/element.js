@@ -19,6 +19,11 @@ const ID_PREFIX = "path-collections";
 ////////////////////////////////////////////
 
 /**
+ * Generates a playlist per path segment from the library tracks.
+ *
+ * This is a derived source: the items are computed on every read and never
+ * stored. Removing the transformer removes its playlists.
+ *
  * @extends {OutputTransformer}
  */
 class PathCollectionsTransformer extends OutputTransformer {

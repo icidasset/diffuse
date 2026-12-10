@@ -181,9 +181,9 @@ export function sanitizeRecord(record, collection) {
 /**
  * Whether a record should be omitted from the Space.
  *
- * Tracks and playlist items marked `ephemeral` are device-local and never
- * persisted. Settings, including scrobbler sessions, are ordinary durable data;
- * encryption protects their `value` fields when it is enabled.
+ * Tracks and playlist items marked `ephemeral` are derived records and are
+ * never persisted. Settings, including scrobbler sessions, are ordinary durable
+ * data; encryption protects their `value` fields when it is enabled.
  *
  * @param {CollectionName} name
  * @param {Record<string, any>} value

@@ -140,7 +140,7 @@ export default {
       url: "components/input/ephemeral-cache/element.js",
       title: "Ephemeral Cache",
       desc:
-        "Ephemeral blobs stored in indexedDB, resolving creates temporary Blob URLs. Not responsible for storing blobs.",
+        "Device-local file cache in IndexedDB. Cached local files are re-provided as ephemeral track records on load; resolving creates temporary Blob URLs.",
     },
     {
       url: "components/input/firkin/element.js",
@@ -398,7 +398,7 @@ export default {
       url: "components/transformer/output/refiner/default/element.js",
       title: "Output / Refiner / Default",
       desc:
-        "Keeps ephemeral items in memory only, never writing them to a real output, publishing, or exports. Producers re-provide them. Ideally part of every theme.",
+        "Keeps ephemeral (derived) records in memory only, never writing them to a real output, publishing, or exports. Their owners re-provide them. Ideally part of every theme.",
     },
     {
       url: "components/transformer/output/refiner/initial-contents/element.js",
@@ -410,7 +410,7 @@ export default {
         "components/transformer/output/refiner/path-collections/element.js",
       title: "Output / Refiner / Path Collections",
       desc:
-        "Generates ephemeral playlists based on a path part of each track's URI. The 1-based part can be set using the `path-part` attribute (defaults to the first). Percent-encoded parts are decoded. Items with an id prefixed `path-collections/` are excluded from storage.",
+        "Generates ephemeral playlists from the library tracks on every read. The 1-based path part can be set using the `path-part` attribute (defaults to the first); percent-encoded parts are decoded. Items are never stored.",
     },
     {
       url: "components/transformer/output/string/json/element.js",

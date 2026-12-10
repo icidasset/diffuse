@@ -413,9 +413,13 @@ Space no longer lists `sh.diffuse.output.setting`.
 - Array order is not meaningful for any collection. `playlistItems` order is
   the `positionedAfter` chain (`~/common/playlist.js`). Return a stable read
   order (e.g. `createdAt`/`updatedAt` then rkey) so the UI does not churn.
-- **Ephemeral records are device-local.** Use `~/common/ephemeral.js` semantics:
-  a playlist item or track with `ephemeral: true` is not written to the Space.
-  It can still live in the in-memory signal for the current session.
+- **Ephemeral records are never written to the Space.** Use
+  `~/common/ephemeral.js` semantics: a playlist item or track with
+  `ephemeral: true` is not written to the Space. Ephemeral describes the
+  record's relationship to the shared output, not its device scope: its owner
+  re-provides it from a source. Path-derived items reproduce wherever their
+  tracks exist; cached local tracks only exist on the device that holds the
+  cache.
 
 ### Why bundles for tracks and playlist items
 

@@ -12,6 +12,11 @@ import { SCHEME } from "./constants.js";
 ////////////////////////////////////////////
 
 /**
+ * A device-local file source. The worker caches files in IndexedDB under
+ * `ephemeral+cache://` URIs, and `tracks.js` rebuilds the ephemeral track
+ * records from those cache entries. The cache is the source of truth for the
+ * records; the output layer never stores them.
+ *
  * @implements {ProxiedActions<InputActions>}
  * @implements {InputSchemeProvider}
  */

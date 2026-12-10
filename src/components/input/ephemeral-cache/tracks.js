@@ -9,8 +9,10 @@ import { CACHE_KEY_PREFIX, SCHEME } from "./constants.js";
 /**
  * Rebuild track records for the local files still in the ephemeral cache.
  *
- * The cache stores every cached URI under its prefix, including offline copies
- * of durable tracks. Only `ephemeral+cache://` entries describe local files.
+ * The cache is the source of truth for these ephemeral records: they are
+ * rebuilt on load and never stored by the output. The cache stores every
+ * cached URI under its prefix, including offline copies of durable tracks.
+ * Only `ephemeral+cache://` entries describe local files.
  *
  * @example Rebuilds only ephemeral cache tracks
  * ```js
@@ -47,7 +49,7 @@ export function cachedTracks(uris) {
 }
 
 /**
- * Load track records for the local files currently in the ephemeral cache.
+ * Load the ephemeral track records for the local files currently in the cache.
  *
  * @returns {Promise<Track[]>}
  */

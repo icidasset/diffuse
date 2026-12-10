@@ -78,8 +78,8 @@ export function stableStringify(value) {
  * Group playlist items into the bundles that are published to an account.
  *
  * Each bundle becomes one `sh.diffuse.output.playlistItemBundle` record, keyed
- * by {@link playlistRkey}. Ephemeral items (temporary playlists such as queues)
- * are skipped: they are device-local and should never be published.
+ * by {@link playlistRkey}. Ephemeral items are skipped: they are derived
+ * records and should never be published.
  *
  * @param {PlaylistItem[]} items
  * @returns {Bundle<PlaylistItem>[]}

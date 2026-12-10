@@ -25,9 +25,9 @@ class DefaultOutputRefinerTransformer extends OutputTransformer {
 
     const base = this.base();
 
-    // Cached local files are ephemeral tracks whose records are not stored.
-    // The ephemeral-cache component owns how they are rebuilt; this refiner
-    // just merges the ones it re-provides.
+    // Cached local files are ephemeral (derived) tracks whose records are not
+    // stored. The ephemeral-cache component owns how they are rebuilt; this
+    // refiner just merges the ones it re-provides.
     void this.#restoreCachedTracks();
 
     /** @type {OutputManagerDeputy} */
