@@ -75,6 +75,9 @@ const signals = {
       /** @type {import("~/components/orchestrator/media-session/element.js").CLASS | null} */ (null),
     ),
     notifications: {
+      output: signal(
+        /** @type {import("~/components/orchestrator/notifications/output/element.js").CLASS | null} */ (null),
+      ),
       scrobbling: signal(
         /** @type {import("~/components/orchestrator/notifications/scrobbling/element.js").CLASS | null} */ (null),
       ),
@@ -136,6 +139,7 @@ export const config = {
     favourites,
     mediaSession,
     notifications: {
+      output: outputNotifications,
       scrobbling,
     },
     output,
@@ -177,6 +181,7 @@ export const config = {
       favourites: signals.orchestrator.favourites.get,
       mediaSession: signals.orchestrator.mediaSession.get,
       notifications: {
+        output: signals.orchestrator.notifications.output.get,
         scrobbling: signals.orchestrator.notifications.scrobbling.get,
       },
       output: signals.orchestrator.output.get,
@@ -608,6 +613,24 @@ async function scrobbling() {
   return findExistingOrAdd(
     sno,
     signals.orchestrator.notifications.scrobbling,
+  );
+}
+
+async function outputNotifications() {
+  const [{ CLASS: OutputNotificationsOrchestrator }, n, o] = await Promise.all([
+    import("~/components/orchestrator/notifications/output/element.js"),
+    notifications(),
+    output(),
+  ]);
+
+  const ono = new OutputNotificationsOrchestrator();
+  ono.setAttribute("group", GROUP);
+  ono.setAttribute("notifications-selector", n.selector);
+  ono.setAttribute("configurator-selector", o.outputConfigurator.selector);
+
+  return findExistingOrAdd(
+    ono,
+    signals.orchestrator.notifications.output,
   );
 }
 

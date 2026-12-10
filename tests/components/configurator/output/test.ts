@@ -142,7 +142,7 @@ describe("components/configurator/output", () => {
     expect(result).toBe(false);
   });
 
-  it("falls back to the default output when the selected output disconnects", async () => {
+  it("keeps the selected output when it disconnects", async () => {
     const result = await testWeb(async () => {
       const idb = await import(
         "~/components/output/polymorphic/indexed-db/element.js"
@@ -191,23 +191,25 @@ describe("components/configurator/output", () => {
 
       ready.set(false);
 
-      const fellBack = await waitFor(() =>
-        configurator.selected() === null && configurator.hasSelected() === false
-      );
+      // An unavailable output keeps its selection: its local store is still
+      // useful, and the notification orchestrator reports the problem.
+      await new Promise((resolve) => setTimeout(resolve, 200));
 
       return {
         selectedRemote,
-        fellBack,
         selected: configurator.selected()?.id ?? null,
         hasSelected: configurator.hasSelected(),
+        stored: localStorage.getItem(
+          "diffuse/configurator/output/selected/id",
+        ),
       };
     });
 
     expect(result).toEqual({
       selectedRemote: true,
-      fellBack: true,
-      selected: null,
-      hasSelected: false,
+      selected: "disconnect-remote",
+      hasSelected: true,
+      stored: "disconnect-remote",
     });
   });
 

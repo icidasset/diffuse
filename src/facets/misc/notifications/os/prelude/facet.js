@@ -22,8 +22,9 @@ const button = /** @type {HTMLButtonElement | null} */ (
 const engine = await foundation.engine.notifications();
 
 // The OS prelude can run without the internal prelude, so make sure scrobbler
-// notifications are still generated.
+// and output notifications are still generated.
 await foundation.orchestrator.notifications.scrobbling();
+await foundation.orchestrator.notifications.output();
 
 await customElements.whenDefined(engine.localName);
 

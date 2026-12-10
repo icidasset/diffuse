@@ -201,6 +201,7 @@
     "./components/orchestrator/cover-groups/element.js": "./src/components/orchestrator/cover-groups/element.js",
     "./components/orchestrator/favourites/element.js": "./src/components/orchestrator/favourites/element.js",
     "./components/orchestrator/media-session/element.js": "./src/components/orchestrator/media-session/element.js",
+    "./components/orchestrator/notifications/output/element.js": "./src/components/orchestrator/notifications/output/element.js",
     "./components/orchestrator/notifications/scrobbling/element.js": "./src/components/orchestrator/notifications/scrobbling/element.js",
     "./components/orchestrator/output/element.js": "./src/components/orchestrator/output/element.js",
     "./components/orchestrator/process-tracks/element.js": "./src/components/orchestrator/process-tracks/element.js",

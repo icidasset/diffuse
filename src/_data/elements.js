@@ -247,6 +247,12 @@ export default {
         "Keeps the browser/os media session in sync with queue and audio state. Adds handlers for previous, next, seek to, etc.",
     },
     {
+      url: "components/orchestrator/notifications/output/element.js",
+      title: "Notifications / Output",
+      desc:
+        "Watches the selected userdata output and adds a notification when it can't sync, instead of deselecting it. Cached data stays available until the user reconnects.",
+    },
+    {
       url: "components/orchestrator/notifications/scrobbling/element.js",
       title: "Notifications / Scrobbling",
       desc:

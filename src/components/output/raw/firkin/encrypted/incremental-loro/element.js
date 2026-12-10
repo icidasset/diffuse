@@ -115,6 +115,15 @@ import { verifySignature } from "./verify.js";
 const yieldToMain = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
+ * User-facing reasons the output cannot sync while its local cache keeps
+ * working. They are surfaced as notifications; the selection is never dropped.
+ */
+const SESSION_ERROR =
+  "Your Firkin session is no longer valid. Sign in again to resume syncing.";
+const KEY_ERROR =
+  "This device doesn't have the output encryption key. Sign in again or unlock it with your passphrase.";
+
+/**
  * The client's block cache, backed by the same IndexedDB entries the output
  * already keeps. `dagPull` uses it as a Bloom filter: blocks this device has
  * read before are not fetched again.
@@ -206,6 +215,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   #workerViews = new Map();
 
   #workerStatus = signal(false);
+  #workerError = signal(/** @type {string | null} */ (null));
   #workerListening = false;
 
   /**
@@ -225,7 +235,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   #connected = signal(false);
 
   /** Whether a connection check has finished (it may have found no session). */
-  #connectionChecked = false;
+  #connectionChecked = signal(false);
 
   /** @type {Promise<void> | undefined} */
   #refreshing;
@@ -364,10 +374,20 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
         outputKey() !== undefined;
     });
 
+    this.error = computed(() => {
+      if (this.#workerMode.value) return this.#workerError.value;
+      if (!this.#isOnline.value) return null;
+      if (!this.#loaded.value) return null;
+      if (!this.#connectionChecked.value) return null;
+      if (this.#connected.value && outputKey() !== undefined) return null;
+
+      return outputKey() === undefined ? KEY_ERROR : SESSION_ERROR;
+    });
+
     // The session and the output encryption key are stored asynchronously, and
     // sign-in can happen after this element connected (the connect facet adds
     // the option first). Re-check when the key appears, or `ready` stays false
-    // until an unrelated online event and the configurator falls back.
+    // until an unrelated online event.
     this.effect(() => {
       if (this.#workerMode.value) return;
       if (outputKey() === undefined) return;
@@ -685,7 +705,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       return this.#refreshing;
     }
 
-    this.#connectionChecked = false;
+    this.#connectionChecked.value = false;
 
     this.#refreshing = (async () => {
       do {
@@ -694,7 +714,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       } while (this.#refreshAgain);
     })().finally(() => {
       this.#refreshing = undefined;
-      this.#connectionChecked = true;
+      this.#connectionChecked.value = true;
 
       // The check may have concluded that nothing is usable. The ready effect
       // won't re-run if no signal changed, so settle this state explicitly
@@ -757,8 +777,8 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
    * Record a failed remote operation.
    *
    * Only an authorization failure means the session is no longer accepted;
-   * a transient network or server error must not make the output fall back to
-   * the local store.
+   * a transient network or server error must not mark the output as
+   * unavailable.
    *
    * @param {unknown} err
    * @param {string} message
@@ -1387,7 +1407,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       } else if (!this.#connected.value) {
         // A check may simply still be in flight (a large local cache is loaded
         // in parallel); don't report the user as signed out before it answers.
-        if (!this.#connectionChecked) return;
+        if (!this.#connectionChecked.value) return;
 
         state = "not signed in on this browser; sign in on Connect → Firkin";
       } else if (outputKey() === undefined) {
@@ -2539,6 +2559,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       this.#workerChannel = undefined;
       this.#workerListening = false;
       this.#workerMode.value = false;
+      this.#workerError.value = null;
 
       void this.#initialise();
       void this.#refreshConnected();
@@ -2563,6 +2584,9 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
 
     if (message.type === "status") {
       this.#workerStatus.value = Boolean(message.ready);
+      this.#workerError.value = typeof message.error === "string"
+        ? message.error
+        : null;
     }
   };
 

@@ -593,7 +593,8 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    */
   #handleSessionLost() {
     this.#resetSession();
-    this.#error.value = "The AT Protocol session is no longer valid.";
+    this.#error.value =
+      "Your AT Protocol session expired. Sign in again to resume syncing.";
 
     // Don't await: a failed refresh may still hold the OAuth lock. The queued
     // clear runs afterwards.

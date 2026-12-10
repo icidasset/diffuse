@@ -27,13 +27,6 @@ import {
 const STORAGE_PREFIX = "diffuse/configurator/output";
 
 /**
- * How long a newly selected output gets to finish its initial connection
- * check before it is treated as disconnected. Outputs that were already
- * usable fall back immediately.
- */
-const DISCONNECT_GRACE_MS = 60_000;
-
-/**
  * How long to wait after the output options settle before treating a stored
  * selection that still doesn't resolve as stale.
  *
@@ -298,10 +291,10 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
       const col = out.collaborations.collection();
       if (col?.state !== "loaded") return;
+      if (!this.#shouldMirror(out, col)) return;
 
       const def = this.#defaultOutput.value;
       if (def) {
-        if (!this.#shouldMirror(out, col)) return;
         def.collaborations.save(col.data);
       } else {
         this.#memory.collaborations.set(col.data);
@@ -314,10 +307,10 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
       const col = out.facets.collection();
       if (col?.state !== "loaded") return;
+      if (!this.#shouldMirror(out, col)) return;
 
       const def = this.#defaultOutput.value;
       if (def) {
-        if (!this.#shouldMirror(out, col)) return;
         def.facets.save(col.data);
       } else {
         this.#memory.facets.set(col.data);
@@ -330,10 +323,10 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
       const col = out.playlistItems.collection();
       if (col?.state !== "loaded") return;
+      if (!this.#shouldMirror(out, col)) return;
 
       const def = this.#defaultOutput.value;
       if (def) {
-        if (!this.#shouldMirror(out, col)) return;
         def.playlistItems.save(col.data);
       } else {
         this.#memory.playlistItems.set(col.data);
@@ -346,10 +339,10 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
       const col = out.settings.collection();
       if (col?.state !== "loaded") return;
+      if (!this.#shouldMirror(out, col)) return;
 
       const def = this.#defaultOutput.value;
       if (def) {
-        if (!this.#shouldMirror(out, col)) return;
         def.settings.save(col.data);
       } else {
         this.#memory.settings.set(col.data);
@@ -362,10 +355,10 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
       const col = out.tracks.collection();
       if (col?.state !== "loaded") return;
+      if (!this.#shouldMirror(out, col)) return;
 
       const def = this.#defaultOutput.value;
       if (def) {
-        if (!this.#shouldMirror(out, col)) return;
         def.tracks.save(col.data);
       } else {
         this.#memory.tracks.set(col.data);
@@ -386,79 +379,13 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
       const def = this.#defaultOutput.value;
       if (!out || !def || out === def) return;
 
+      // Re-run when readiness changes: an output that is still setting up when
+      // selected must still receive the local data once it becomes usable.
+      out.ready?.();
+
       this.#scheduleCarryOver(out, def);
     });
 
-    /**
-     * Fall back to the default output when the selected one can't read or
-     * write: a remote output reports `ready: false` when its credentials or
-     * session are gone, or when the browser is offline. Without this the UI
-     * keeps presenting a disconnected store as the one in use.
-     *
-     * A previously usable output is replaced immediately. On boot the output
-     * gets a grace period, because its connection check is asynchronous and
-     * `ready` starts out false.
-     */
-    this.effect(() => {
-      const out = this.#selected.value;
-      const online = this.#isOnline.value;
-
-      if (out !== this.#readinessOutput) {
-        this.#readinessOutput = out;
-        this.#readiness = undefined;
-      }
-
-      const ready = out ? (out.ready?.() ?? true) : true;
-      const becameUnready = this.#readiness === true && !ready;
-      this.#readiness = ready;
-
-      this.#clearDisconnectTimer();
-
-      if (!out || out === this.#defaultOutput.value) return;
-      if (ready || !online) return;
-
-      if (becameUnready) {
-        void this.#fallBackToDefault(out);
-        return;
-      }
-
-      this.#disconnectTimer = setTimeout(() => {
-        this.#disconnectTimer = undefined;
-
-        const current = this.#selected.value;
-        if (!current || current === this.#defaultOutput.value) return;
-        if (current.ready?.() ?? true) return;
-        if (!this.#isOnline.value) return;
-
-        void this.#fallBackToDefault(current);
-      }, DISCONNECT_GRACE_MS);
-    });
-  }
-
-  /**
-   * Stop using a selected output that isn't usable, falling back to the
-   * default (local) output. Clearing the selection matches a manual
-   * disconnect, so the choice isn't silently re-applied while the output is
-   * still unavailable.
-   *
-   * @param {Output} out
-   */
-  async #fallBackToDefault(out) {
-    if (this.#selected.value !== out) return;
-    if (out.ready?.() ?? true) return;
-
-    console.warn(
-      `Output "${out.id}" is not ready; falling back to the default output.`,
-    );
-
-    await this.deselect();
-  }
-
-  #clearDisconnectTimer() {
-    if (this.#disconnectTimer === undefined) return;
-
-    clearTimeout(this.#disconnectTimer);
-    this.#disconnectTimer = undefined;
   }
 
   /**
@@ -536,12 +463,20 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
    * collection from a fresh output must not overwrite the local copy it is
    * about to be seeded from — even when another collection already has data.
    *
+   * An unready output is treated the same way for empty collections: its local
+   * cache may not have been read yet, and an empty value must not erase Local.
+   * Non-empty cached data is still mirrored so edits reach the fallback.
+   *
    * @param {Output} out
    * @param {{ data: unknown }} collection
    * @returns {boolean}
    */
   #shouldMirror(out, collection) {
-    return isOutputInitialized(out.id) || asArray(collection.data).length > 0;
+    const data = asArray(collection.data);
+
+    if (data.length === 0 && !(out.ready?.() ?? true)) return false;
+
+    return isOutputInitialized(out.id) || data.length > 0;
   }
 
   /**
@@ -702,25 +637,11 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
   #setupFinished = signal(false);
 
-  #isOnline = signal(navigator.onLine);
-
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  #disconnectTimer;
-
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   #staleSelectionTimer;
 
   /** @type {MutationObserver | undefined} */
   #optionsObserver;
-
-  /** @type {Output | null | undefined} */
-  #readinessOutput;
-
-  /** @type {boolean | undefined} */
-  #readiness;
-
-  #handleOnline = () => this.#isOnline.value = true;
-  #handleOffline = () => this.#isOnline.value = false;;
 
   // STATE
 
@@ -749,9 +670,6 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
     // Super
     super.connectedCallback();
-
-    globalThis.addEventListener("online", this.#handleOnline);
-    globalThis.addEventListener("offline", this.#handleOffline);
 
     // Outputs
     const def_ault = this.getAttribute("default");
@@ -789,10 +707,6 @@ class OutputConfigurator extends BroadcastableDiffuseElement {
 
   /** @override */
   disconnectedCallback() {
-    globalThis.removeEventListener("online", this.#handleOnline);
-    globalThis.removeEventListener("offline", this.#handleOffline);
-
-    this.#clearDisconnectTimer();
     this.#stopWatchingOptions();
     super.disconnectedCallback();
   }

@@ -98,6 +98,15 @@ const SENSITIVE_FIELDS = {
 const FIELD_CACHE_MAX = 50_000;
 
 /**
+ * User-facing reasons the output cannot sync while its local cache keeps
+ * working. They are surfaced as notifications; the selection is never dropped.
+ */
+const SESSION_ERROR =
+  "Your Firkin session is no longer valid. Sign in again to resume syncing.";
+const KEY_ERROR =
+  "This device doesn't have the Record Sync field key. Sign in again to unlock it with your passphrase.";
+
+/**
  * The newest version in a state.
  *
  * Used to detect a persisted state that is older than the applied log: a stale
@@ -202,6 +211,9 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   #isOnline = signal(navigator.onLine);
   #connected = signal(false);
   #loaded = signal(false);
+
+  /** Whether a connection check has finished (it may have found no session). */
+  #connectionChecked = signal(false);
 
   /** @type {Map<string, ReturnType<typeof signal<number>>>} */
   #versions = new Map(COLLECTIONS.map((name) => [name, signal(0)]));
@@ -312,6 +324,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   #workerViews = new Map();
 
   #workerStatus = signal(false);
+  #workerError = signal(/** @type {string | null} */ (null));
   #workerListening = false;
 
   /** The hybrid logical clock backing every version this engine writes. */
@@ -345,6 +358,16 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         this.#connected.value &&
         this.#isOnline.value &&
         fieldKey() !== undefined;
+    });
+
+    this.error = computed(() => {
+      if (this.#workerMode.value) return this.#workerError.value;
+      if (!this.#isOnline.value) return null;
+      if (!this.#loaded.value) return null;
+      if (!this.#connectionChecked.value) return null;
+      if (this.#connected.value && fieldKey() !== undefined) return null;
+
+      return fieldKey() === undefined ? KEY_ERROR : SESSION_ERROR;
     });
 
     this.effect(() => {
@@ -552,6 +575,8 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       return this.#refreshing;
     }
 
+    this.#connectionChecked.value = false;
+
     this.#refreshing = (async () => {
       do {
         this.#refreshAgain = false;
@@ -559,6 +584,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       } while (this.#refreshAgain);
     })().finally(() => {
       this.#refreshing = undefined;
+      this.#connectionChecked.value = true;
 
       if (this.isConnected && !this.ready()) this.#scheduleSettle();
     });
@@ -612,8 +638,8 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
    * Record a failed remote operation.
    *
    * Only an authorization failure means the session is no longer accepted;
-   * a transient network or server error must not make the output fall back to
-   * the local store.
+   * a transient network or server error must not mark the output as
+   * unavailable.
    *
    * @param {unknown} err
    * @param {string} message
@@ -1899,6 +1925,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       this.#workerChannel = undefined;
       this.#workerListening = false;
       this.#workerMode.value = false;
+      this.#workerError.value = null;
 
       void this.#initialise();
       void this.#refreshConnected();
@@ -1923,6 +1950,9 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
     if (message.type === "status") {
       this.#workerStatus.value = Boolean(message.ready);
+      this.#workerError.value = typeof message.error === "string"
+        ? message.error
+        : null;
     }
   };
 

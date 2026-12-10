@@ -142,6 +142,13 @@ export class OutputTransformer extends BroadcastableDiffuseElement {
 
       // Other non-data related state
       ready: computed(() => this.output.signal()?.ready() ?? false),
+      error: computed(() => {
+        const output = /** @type {{ error?: () => string | null }} */ (
+          this.output.signal()
+        );
+
+        return output?.error?.() ?? null;
+      }),
     };
 
     return m;

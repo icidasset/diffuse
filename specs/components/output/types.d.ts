@@ -19,7 +19,18 @@ export type OutputElement<Encoding = null> =
 
 export type OutputManagerDeputy<Encoding = null> =
   & Omit<OutputManager<Encoding>, "signals">
-  & { ready: SignalReader<boolean> };
+  & {
+    ready: SignalReader<boolean>;
+    /**
+     * A user-facing reason the output cannot sync, or `null` while it can.
+     *
+     * Outputs that keep a local store report this when their remote side
+     * needs attention (an expired session, a missing key, …). The output
+     * configurator keeps the selection and a notification orchestrator
+     * surfaces the message.
+     */
+    error?: SignalReader<string | null>;
+  };
 
 export type OutputManager<Encoding = null> = {
   collaborations: {

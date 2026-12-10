@@ -56,7 +56,7 @@ await customElements.whenDefined(outputOrchestrator.localName);
 // page is still useful for signing in and for adding the input.
 const OUTPUT_OPTION_WAIT_MS = 2_500;
 
-/** A first-time Firkin setup can be slow; wait well past the disconnect grace. */
+/** A first-time Firkin setup can be slow; wait for it before selecting. */
 const OUTPUT_READY_TIMEOUT_MS = 120_000;
 
 /** @type {Map<string, OutputOption>} */
@@ -162,11 +162,9 @@ function setSubmitLabel(label) {
 /**
  * Select a Firkin output once it is usable.
  *
- * Selecting before `ready` starts the output configurator's disconnect grace
- * timer. A first-time Firkin setup (worker, session check, key propagation)
- * can exceed that grace, which deselects the output and makes the connect
- * button reappear. Waiting here means the selection only happens when the
- * output can actually be used.
+ * Selecting before the first setup finishes leaves the output showing an
+ * empty library until its worker, session and key settle. Waiting here means
+ * the selection opens with the data it already holds.
  *
  * @param {FirkinMethod} method
  */

@@ -126,6 +126,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
 
   #isOnline = signal(navigator.onLine);
   #ready = signal(false);
+  #error = signal(/** @type {string | null} */ (null));
   #session = signal(/** @type {Session | undefined} */ (undefined));
   #storage = signal(/** @type {Storage | undefined} */ (undefined));
   #lastPasskeyDid = signal(/** @type {string | undefined} */ (undefined));
@@ -208,6 +209,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     this.tracks = this.#manager.tracks;
 
     this.ready = computed(() => this.#ready.value && this.#isOnline.value);
+    this.error = this.#error.get;
   }
 
   // SIGNALS
@@ -294,6 +296,8 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     await this.#writeQueue.catch(() => {});
     await this.#flushUploads();
 
+    this.#error.value = null;
+
     // Reset first: only a DID derived by *this* attempt may be shown, so a
     // cancelled prompt never leaves a stale one in the dialog.
     this.#lastPasskeyDid.value = undefined;
@@ -361,6 +365,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     await IDB.set(IDB_STORAGE, storage);
     this.#storage.value = storage;
     this.#ready.value = true;
+    this.#error.value = null;
 
     return {
       did: accountDid,
@@ -409,13 +414,20 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     this.#localFresh = false;
     this.#refreshing.clear();
     this.#ready.value = false;
+    this.#error.value = null;
   }
 
   // RESTORE
 
   async #restore() {
+    this.#error.value = null;
+
     const session = await readSession();
-    if (!session) return;
+    if (!session) {
+      this.#error.value =
+        "Sign in with Firkin to restore your library. Your local cache is still available.";
+      return;
+    }
 
     await publishSessionDelegation(session);
 
@@ -424,23 +436,43 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
 
     /** @type {Storage | undefined} */
     const storage = await IDB.get(IDB_STORAGE);
-    if (!storage) return;
-    if (!(storage.privateKey instanceof CryptoKey)) return;
+    if (!storage || !(storage.privateKey instanceof CryptoKey)) {
+      this.#error.value =
+        "This device doesn't have the WNFS storage key. Sign in again to restore your library.";
+      return;
+    }
     if (storage.apiBase !== session.apiBase || storage.did !== session.did) {
+      this.#error.value =
+        "The stored WNFS belongs to another Firkin account. Sign in with the matching account to restore it.";
       return;
     }
 
-    const rootCid = await this.#rb.registryGet(
-      REGISTRY_NAMESPACE,
-      REGISTRY_ROOT,
-    );
-    if (!rootCid) return;
+    /** @type {string | null} */
+    let rootCid;
+
+    try {
+      rootCid = await this.#rb.registryGet(
+        REGISTRY_NAMESPACE,
+        REGISTRY_ROOT,
+      );
+    } catch (err) {
+      this.#error.value =
+        "Could not reach Firkin. Your local cache is still available.";
+      throw err;
+    }
+
+    if (!rootCid) {
+      this.#error.value =
+        "No Firkin WNFS library was found for this account. Sign in again to create one.";
+      return;
+    }
 
     // Lazy mount: reads are served from the local collection cache when it
     // matches this root. The WNFS is only mounted for writes or when the cache
     // is stale/missing. This keeps dashboard startup off the private forest.
     this.#storage.value = { ...storage, root: rootCid };
     this.#ready.value = true;
+    this.#error.value = null;
     await this.#setLocalFreshness(rootCid, storage.root);
 
     if (rootCid !== storage.root) {

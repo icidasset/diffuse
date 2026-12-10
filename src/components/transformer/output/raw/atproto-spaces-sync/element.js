@@ -170,6 +170,7 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
     /** @type {any} */ (this).settings = remote.settings;
 
     this.ready = () => true;
+    this.error = remote.error;
 
     this.effect(() => {
       const l = local();

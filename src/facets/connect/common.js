@@ -50,10 +50,9 @@ export async function waitForOutputOption(
 
 /**
  * Wait until a selected output reports that it is ready. Selecting an output
- * before its first connection/key/worker setup finishes starts the output
- * configurator's disconnect grace timer; a slow first-time setup can exceed
- * that grace, which deselects the output the user just added. Waiting here
- * keeps the selection for after the output is actually usable.
+ * before its first connection/key/worker setup finishes leaves it showing an
+ * empty library until the setup settles; waiting here means the selection
+ * starts with the data it already has.
  *
  * @param {{ ready?: () => boolean }} output
  * @param {number} [timeoutMs]

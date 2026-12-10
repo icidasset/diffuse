@@ -23,6 +23,10 @@ const engine = await foundation.engine.notifications();
 // Creates the scrobbles configurator and the orchestrator that watches it.
 await foundation.orchestrator.notifications.scrobbling();
 
+// Keep the selected userdata output selected when it can't reach its server;
+// tell the user what to reconnect instead.
+await foundation.orchestrator.notifications.output();
+
 await customElements.whenDefined(engine.localName);
 
 ////////////////////////////////////////////
