@@ -107,6 +107,106 @@ const signals = {
 };
 
 /**
+ * How long to wait for pending stylesheets before revealing the facet anyway.
+ * A stylesheet that fails or stalls must not keep the loader spinning forever.
+ */
+const STYLE_WAIT_TIMEOUT_MS = 2500;
+
+/**
+ * Whether every stylesheet in `root` (including open shadow roots) has loaded
+ * and has no imports still in flight.
+ *
+ * Facets inject their HTML into the hidden `#container` and theme elements
+ * render their own `<link>` tags into a shadow root, so revealing the content
+ * as soon as `ready()` is called can show it before its CSS applies.
+ *
+ * @param {Document | ShadowRoot} root
+ * @param {Set<CSSStyleSheet>} [seen]
+ * @returns {boolean}
+ */
+function stylesLoaded(root, seen = new Set()) {
+  for (const el of root.querySelectorAll("*")) {
+    if (el instanceof HTMLLinkElement) {
+      if (
+        el.relList.contains("stylesheet") && !el.disabled &&
+        (!el.media || matchMedia(el.media).matches)
+      ) {
+        // A loaded sheet is attached; while the request is in flight (or after
+        // a failure) it is null.
+        if (!el.sheet || !importsLoaded(el.sheet, seen)) return false;
+      }
+    } else if (el instanceof HTMLStyleElement) {
+      if (!el.sheet || !importsLoaded(el.sheet, seen)) return false;
+    }
+
+    if (el.shadowRoot && !stylesLoaded(el.shadowRoot, seen)) return false;
+  }
+
+  return true;
+}
+
+/**
+ * `@import`ed sheets inside a `<style>` (or another sheet) have no load event;
+ * `CSSImportRule.styleSheet` stays null until the import has loaded.
+ *
+ * @param {CSSStyleSheet} sheet
+ * @param {Set<CSSStyleSheet>} seen
+ * @returns {boolean}
+ */
+function importsLoaded(sheet, seen) {
+  if (seen.has(sheet)) return true;
+  seen.add(sheet);
+
+  /** @type {CSSRuleList} */
+  let rules;
+  try {
+    rules = sheet.cssRules;
+  } catch {
+    // Cross-origin sheets can't be inspected; their `<link>` load event is the
+    // best signal we have, and `link.sheet` above already waited for it.
+    return true;
+  }
+
+  for (const rule of rules) {
+    if (rule.type !== CSSRule.IMPORT_RULE) continue;
+
+    /** @type {CSSStyleSheet | null} */
+    let imported;
+    try {
+      imported = /** @type {CSSImportRule} */ (rule).styleSheet;
+    } catch {
+      continue;
+    }
+
+    if (!imported || !importsLoaded(imported, seen)) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Waits for the stylesheets that apply to the facet to load. Resolves after
+ * `STYLE_WAIT_TIMEOUT_MS` at the latest so a missing file can't block the
+ * loader.
+ */
+function waitForStyles() {
+  return new Promise((resolve) => {
+    const deadline = performance.now() + STYLE_WAIT_TIMEOUT_MS;
+
+    const check = () => {
+      if (stylesLoaded(document) || performance.now() >= deadline) {
+        resolve(undefined);
+        return;
+      }
+
+      requestAnimationFrame(check);
+    };
+
+    check();
+  });
+}
+
+/**
  * Default config for facets.
  */
 export const config = {
@@ -223,8 +323,14 @@ export const config = {
    * Hide the loader and fade in the facet content by adding the `has-loaded`
    * class to `#container` after two animation frames (so the initial opacity:0
    * is painted first and the CSS transition actually runs).
+   *
+   * The facet's stylesheets are still loading when it calls this (theme
+   * elements render their own `<link>` tags into a shadow root), so wait for
+   * them to apply first — otherwise the fade-in shows unstyled content.
    */
-  ready: () => {
+  ready: async () => {
+    await waitForStyles();
+
     config.hideLoader();
 
     requestAnimationFrame(() => {
