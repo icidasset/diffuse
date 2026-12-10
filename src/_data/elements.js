@@ -32,7 +32,7 @@ export default {
       url: "components/artwork/last.fm/element.js",
       title: "Last.fm",
       desc:
-        "Fetches cover art from the Last.fm API using track artist and album tags.",
+        "Fetches cover art from the Last.fm API using track artist and album tags. Not part of the default artwork bundle: Last.fm now requires a Pro subscription for the bundled API key.",
     },
     {
       url: "components/artwork/musicbrainz/element.js",

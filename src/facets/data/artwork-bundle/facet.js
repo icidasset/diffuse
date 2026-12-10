@@ -3,7 +3,6 @@ import { effect } from "~/common/signal.js";
 
 import { NAME as AUDIO_METADATA_NAME } from "~/components/artwork/audio-metadata/element.js";
 import { NAME as INPUT_NAME } from "~/components/artwork/input/element.js";
-import { NAME as LAST_FM_NAME } from "~/components/artwork/last.fm/element.js";
 import { NAME as MUSICBRAINZ_NAME } from "~/components/artwork/musicbrainz/element.js";
 
 /**
@@ -22,7 +21,10 @@ effect(() => {
   inputArtwork(artwork, input);
   audioMetadata(artwork, input);
   musicBrainz(artwork);
-  lastFm(artwork);
+  // Last.fm is not wired by default: its API now rejects the bundled key
+  // (error 33, "Pro Required"), so it can never return artwork. The
+  // element remains available at components/artwork/last.fm/ for custom
+  // wiring.
 });
 
 ////////////////////////////////////////////
@@ -51,17 +53,6 @@ export function audioMetadata(artwork, input) {
   const el = document.createElement(AUDIO_METADATA_NAME);
   el.setAttribute("input-selector", input.selector);
   artwork.append(el);
-}
-
-////////////////////////////////////////////
-// LAST.FM
-////////////////////////////////////////////
-
-/**
- * @param {ArtworkConfigurator} artwork
- */
-export function lastFm(artwork) {
-  artwork.append(document.createElement(LAST_FM_NAME));
 }
 
 ////////////////////////////////////////////

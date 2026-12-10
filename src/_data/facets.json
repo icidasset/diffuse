@@ -168,7 +168,7 @@
     "kind": "prelude",
     "category": "Data",
     "tags": ["base"],
-    "desc": "The default setup for track artwork retrieval. Adds support for: embedded audio metadata, Last.fm, and MusicBrainz."
+    "desc": "The default setup for track artwork retrieval. Adds support for: input artwork, embedded audio metadata, and MusicBrainz."
   },
   {
     "url": "facets/data/input-bundle/index.tile",
