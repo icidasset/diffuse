@@ -398,7 +398,7 @@ export default {
       url: "components/transformer/output/refiner/default/element.js",
       title: "Output / Refiner / Default",
       desc:
-        "Removes output state that is not meant to be saved to storage, such as ephemeral tracks. Ideally part of every theme.",
+        "Keeps ephemeral items in memory only, never writing them to a real output, publishing, or exports. Producers re-provide them. Ideally part of every theme.",
     },
     {
       url: "components/transformer/output/refiner/initial-contents/element.js",

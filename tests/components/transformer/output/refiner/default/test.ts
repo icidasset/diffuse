@@ -198,4 +198,134 @@ describe("components/transformer/output/refiner/default", () => {
     expect(result?.transformerIds).toEqual(["pl-1", "pl-eph"]);
     expect(result?.backingIds).toEqual(["pl-1"]);
   });
+
+  it("does not persist ephemeral tracks to indexeddb", async () => {
+    const result = await testWeb(async () => {
+      const { data } = await import("~/common/output.js");
+      const idbMod = await import(
+        "~/components/output/polymorphic/indexed-db/element.js"
+      );
+      const mod = await import(
+        "~/components/transformer/output/refiner/default/element.js"
+      );
+
+      const outputA = new idbMod.CLASS();
+      outputA.id = "test-idb-nopersist-tracks-a";
+      document.body.append(outputA);
+
+      const a = new mod.CLASS();
+      a.setAttribute("output-selector", "#test-idb-nopersist-tracks-a");
+      document.body.append(a);
+
+      await a.tracks.save([
+        {
+          $type: "sh.diffuse.output.track",
+          id: "eph-not-cached",
+          uri: "ephemeral+cache://not-cached",
+          ephemeral: true,
+        },
+      ]);
+
+      const outputB = new idbMod.CLASS();
+      outputB.id = "test-idb-nopersist-tracks-b";
+      document.body.append(outputB);
+
+      const b = new mod.CLASS();
+      b.setAttribute("output-selector", "#test-idb-nopersist-tracks-b");
+      document.body.append(b);
+
+      const tracks = await data(b.tracks);
+      return (tracks as Array<{ id: string }>).map((track) => track.id);
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  it("does not persist ephemeral playlist items to indexeddb", async () => {
+    const result = await testWeb(async () => {
+      const { data } = await import("~/common/output.js");
+      const idbMod = await import(
+        "~/components/output/polymorphic/indexed-db/element.js"
+      );
+      const mod = await import(
+        "~/components/transformer/output/refiner/default/element.js"
+      );
+
+      const outputA = new idbMod.CLASS();
+      outputA.id = "test-idb-nopersist-playlists-a";
+      document.body.append(outputA);
+
+      const a = new mod.CLASS();
+      a.setAttribute("output-selector", "#test-idb-nopersist-playlists-a");
+      document.body.append(a);
+
+      await a.playlistItems.save([
+        {
+          $type: "sh.diffuse.output.playlistItem",
+          id: "pl-eph-persisted",
+          playlist: "Ephemeral",
+          criteria: [],
+          ephemeral: true,
+        },
+      ]);
+
+      const outputB = new idbMod.CLASS();
+      outputB.id = "test-idb-nopersist-playlists-b";
+      document.body.append(outputB);
+
+      const b = new mod.CLASS();
+      b.setAttribute("output-selector", "#test-idb-nopersist-playlists-b");
+      document.body.append(b);
+
+      const items = await data(b.playlistItems);
+      return (items as Array<{ id: string }>).map((item) => item.id);
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  it("rebuilds ephemeral tracks from the ephemeral cache", async () => {
+    const result = await testWeb(async () => {
+      const IDB = await import("idb-keyval");
+      const { CACHE_KEY_PREFIX } = await import(
+        "~/components/input/ephemeral-cache/constants.js"
+      );
+      const { data } = await import("~/common/output.js");
+      const idbMod = await import(
+        "~/components/output/polymorphic/indexed-db/element.js"
+      );
+      const mod = await import(
+        "~/components/transformer/output/refiner/default/element.js"
+      );
+
+      const uri = "ephemeral+cache://bafkregenerated";
+      await IDB.set(CACHE_KEY_PREFIX + uri, new Blob(["audio"]));
+
+      const output = new idbMod.CLASS();
+      output.id = "test-idb-regenerated";
+      document.body.append(output);
+
+      const t = new mod.CLASS();
+      t.setAttribute("output-selector", "#test-idb-regenerated");
+      document.body.append(t);
+
+      const tracks = await data(t.tracks);
+      await IDB.del(CACHE_KEY_PREFIX + uri);
+
+      return (tracks as Array<{ ephemeral?: boolean; id: string; uri: string }>)
+        .map((track) => ({
+          ephemeral: track.ephemeral,
+          id: track.id,
+          uri: track.uri,
+        }));
+    });
+
+    expect(result).toEqual([
+      {
+        ephemeral: true,
+        id: "ephemeral+cache://bafkregenerated",
+        uri: "ephemeral+cache://bafkregenerated",
+      },
+    ]);
+  });
 });

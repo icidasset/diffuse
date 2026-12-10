@@ -18,6 +18,59 @@ describe("components/input/ephemeral-cache", () => {
     expect(scheme).toBe("ephemeral+cache");
   });
 
+  it("cachedTracks rebuilds only ephemeral cache tracks", async () => {
+    const result = await testWeb(async () => {
+      const { cachedTracks } = await import(
+        "~/components/input/ephemeral-cache/tracks.js"
+      );
+
+      return cachedTracks([
+        "ephemeral+cache://bafyone",
+        "https://example.com/cached.mp3",
+      ]).map((track: Track) => ({
+        createdAt: typeof track.createdAt === "string",
+        ephemeral: track.ephemeral,
+        id: track.id,
+        uri: track.uri,
+      }));
+    });
+
+    expect(result).toEqual([
+      {
+        createdAt: true,
+        ephemeral: true,
+        id: "ephemeral+cache://bafyone",
+        uri: "ephemeral+cache://bafyone",
+      },
+    ]);
+  });
+
+  it("loadCachedTracks rebuilds tracks from cached keys", async () => {
+    const result = await testWeb(async () => {
+      const IDB = await import("idb-keyval");
+      const { CACHE_KEY_PREFIX } = await import(
+        "~/components/input/ephemeral-cache/constants.js"
+      );
+      const { loadCachedTracks } = await import(
+        "~/components/input/ephemeral-cache/tracks.js"
+      );
+
+      const ephemeral = "ephemeral+cache://load-cached";
+      const offline = "https://example.com/offline.mp3";
+      await IDB.set(CACHE_KEY_PREFIX + ephemeral, new Blob(["audio"]));
+      await IDB.set(CACHE_KEY_PREFIX + offline, new Blob(["audio"]));
+
+      const tracks = await loadCachedTracks();
+
+      await IDB.del(CACHE_KEY_PREFIX + ephemeral);
+      await IDB.del(CACHE_KEY_PREFIX + offline);
+
+      return tracks.map((track: Track) => track.uri);
+    });
+
+    expect(result).toEqual(["ephemeral+cache://load-cached"]);
+  });
+
   it("artwork returns null", async () => {
     const result = await testWeb(async () => {
       const mod = await import(
@@ -175,7 +228,10 @@ describe("components/input/ephemeral-cache", () => {
       const resolved = await input.resolve({ uri });
       await IDB.del(CACHE_KEY_PREFIX + uri);
       if (!resolved || !("url" in resolved)) return null;
-      return { url: resolved.url, neverExpires: resolved.expiresAt === Infinity };
+      return {
+        url: resolved.url,
+        neverExpires: resolved.expiresAt === Infinity,
+      };
     });
 
     expect(result).not.toBe(null);

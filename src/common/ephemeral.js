@@ -1,7 +1,9 @@
 /**
- * Ephemeral items are device-local: they are kept in a separate store (see
- * `dtor-default`) and must never be written to a real output, published, or
- * exported.
+ * Ephemeral items are device-local: they must never be written to a real
+ * output, published, or exported. They are not persisted by the refiner;
+ * whoever provides them is responsible for reproducing them on load (a
+ * generated refiner recomputes them, and cached ephemeral tracks are rebuilt
+ * from the ephemeral cache).
  */
 
 /**

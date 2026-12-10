@@ -1,14 +1,15 @@
-import * as IDB from "idb-keyval";
-
 import { durable, isEphemeral } from "~/common/ephemeral.js";
+import { loadCachedTracks } from "~/components/input/ephemeral-cache/tracks.js";
 import { computed, signal } from "~/common/signal.js";
 import { OutputTransformer } from "../../base.js";
 import { defineElement } from "~/common/element.js";
 
-const IDB_KEY_PLAYLISTS =
-  "diffuse/transformer/output/refiner/default/playlistItems/ephemeral";
-const IDB_KEY_TRACKS =
-  "diffuse/transformer/output/refiner/default/tracks/ephemeral";
+/**
+ * Channel used to share the in-memory ephemeral collections between grouped
+ * instances.
+ */
+const BROADCAST_CHANNEL =
+  "diffuse/transformer/output/refiner/default/ephemeral";
 
 /**
  * @import { OutputManagerDeputy } from "@specs/components/output/types.d.ts"
@@ -24,14 +25,10 @@ class DefaultOutputRefinerTransformer extends OutputTransformer {
 
     const base = this.base();
 
-    // Restore stored ephemeral items
-    IDB.get(IDB_KEY_PLAYLISTS).then((items) => {
-      if (items) this.#ephemeralPlaylistItems.set(items);
-    });
-
-    IDB.get(IDB_KEY_TRACKS).then((items) => {
-      if (items) this.#ephemeralTracks.set(items);
-    });
+    // Cached local files are ephemeral tracks whose records are not stored.
+    // The ephemeral-cache component owns how they are rebuilt; this refiner
+    // just merges the ones it re-provides.
+    void this.#restoreCachedTracks();
 
     /** @type {OutputManagerDeputy} */
     const manager = {
@@ -51,14 +48,11 @@ class DefaultOutputRefinerTransformer extends OutputTransformer {
           if (col.state !== "loaded") return col;
           return {
             state: "loaded",
-            data: [...col.data, ...this.#ephemeralPlaylistItems.get()],
+            data: [...asArray(col.data), ...this.#ephemeralPlaylistItems.get()],
           };
         }),
         save: async (newPlaylists) => {
-          const ephemeral = newPlaylists.filter(isEphemeral);
-
-          await IDB.set(IDB_KEY_PLAYLISTS, ephemeral);
-          this.#ephemeralPlaylistItems.set(ephemeral);
+          this.#ephemeralPlaylistItems.set(newPlaylists.filter(isEphemeral));
 
           await base.playlistItems.save(durable(newPlaylists));
         },
@@ -68,16 +62,18 @@ class DefaultOutputRefinerTransformer extends OutputTransformer {
         collection: computed(() => {
           const col = base.tracks.collection();
           if (col.state !== "loaded") return col;
+          if (!this.#tracksReady.get()) return { state: "loading" };
           return {
             state: "loaded",
-            data: [...col.data, ...this.#ephemeralTracks.get()],
+            data: [...asArray(col.data), ...this.#ephemeralTracks.get()],
           };
         }),
         save: async (newTracks) => {
-          const ephemeral = newTracks.filter(isEphemeral);
+          // Wait for the cache read before replacing the set, so a save racing
+          // startup cannot drop the restored tracks.
+          await this.#tracksRestored.promise;
 
-          await IDB.set(IDB_KEY_TRACKS, ephemeral);
-          this.#ephemeralTracks.set(ephemeral);
+          this.#ephemeralTracks.set(newTracks.filter(isEphemeral));
 
           await base.tracks.save(durable(newTracks));
         },
@@ -102,13 +98,35 @@ class DefaultOutputRefinerTransformer extends OutputTransformer {
 
   #ephemeralPlaylistItems = signal(/** @type {PlaylistItem[]} */ ([]));
   #ephemeralTracks = signal(/** @type {Track[]} */ ([]));
+  #tracksReady = signal(false);
+  #tracksRestored = /** @type {PromiseWithResolvers<void>} */ (
+    Promise.withResolvers()
+  );
+
+  // RESTORATION
+
+  /**
+   * Ask the ephemeral-cache component for the tracks of the local files it
+   * still holds. The component owns the storage format and the record shape.
+   */
+  async #restoreCachedTracks() {
+    try {
+      const tracks = await loadCachedTracks();
+      if (tracks.length) this.#ephemeralTracks.set(tracks);
+    } catch (err) {
+      console.warn("Could not restore cached ephemeral tracks:", err);
+    } finally {
+      this.#tracksReady.value = true;
+      this.#tracksRestored.resolve();
+    }
+  }
 
   // LIFECYCLE
 
   /** @override */
   connectedCallback() {
     if (this.hasAttribute("group")) {
-      const actions = this.broadcast(IDB_KEY_TRACKS, {
+      const actions = this.broadcast(BROADCAST_CHANNEL, {
         getEphemeralPlaylistItems: {
           strategy: "leaderOnly",
           fn: this.#ephemeralPlaylistItems.get,
@@ -146,6 +164,22 @@ class DefaultOutputRefinerTransformer extends OutputTransformer {
 }
 
 export default DefaultOutputRefinerTransformer;
+
+////////////////////////////////////////////
+// HELPERS
+////////////////////////////////////////////
+
+/**
+ * A backing output that has never been written reports `loaded` with
+ * `undefined` data. Treat that as an empty collection.
+ *
+ * @template T
+ * @param {T[] | undefined} data
+ * @returns {T[]}
+ */
+function asArray(data) {
+  return Array.isArray(data) ? data : [];
+}
 
 ////////////////////////////////////////////
 // REGISTER
