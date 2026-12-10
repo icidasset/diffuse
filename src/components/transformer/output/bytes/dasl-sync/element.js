@@ -68,6 +68,9 @@ class DaslBytesSyncOutputTransformer extends OutputTransformer {
         if (merging.value.isBusy) return;
 
         const lc = localCollection();
+        // A remote problem makes its collection report `error`, not `loaded`;
+        // the effect below then keeps the local copy instead of treating the
+        // unread remote as empty and pushing over it.
         const rc = remote.ready() ? remoteCollection() : undefined;
 
         const lb = lc?.state === "loaded" ? lc.data : undefined;
@@ -88,7 +91,9 @@ class DaslBytesSyncOutputTransformer extends OutputTransformer {
               this.isLeader().then((isLeader) => {
                 if (!isLeader) return;
                 const bytes = this.save(l);
-                saveRemote(bytes);
+                // The remote output records a problem when a push fails; the
+                // local copy is already the source of truth.
+                void Promise.resolve(saveRemote(bytes)).catch(() => {});
               });
             }
           }
@@ -279,6 +284,7 @@ class DaslBytesSyncOutputTransformer extends OutputTransformer {
     );
 
     this.ready = () => true;
+    this.problem = remote.problem;
   }
 
   // SIGNALS

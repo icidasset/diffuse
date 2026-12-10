@@ -96,7 +96,7 @@ import {
 } from "./hidden.js";
 
 /**
- * @import {OutputElement, OutputManager} from "@specs/components/output/types.d.ts"
+ * @import {OutputElement, OutputManager, OutputProblem} from "@specs/components/output/types.d.ts"
  * @import {ATProtoSpacesEncryptionMethod, ATProtoSpacesEncryptionMode, ATProtoSpacesEncryptionState, ATProtoSpacesOutputElement, ATProtoSpacesSettingsEncryptionState} from "@specs/components/output/raw/atproto-spaces/types.d.ts"
  * @import {Session} from "@atcute/oauth-browser-client"
  *
@@ -275,7 +275,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   #did = signal(/** @type {string | null} */ (null));
   #handle = signal(/** @type {string | null} */ (null));
   #space = signal(/** @type {string | null} */ (null));
-  #error = signal(/** @type {string | null} */ (null));
+  #problem = signal(/** @type {OutputProblem | null} */ (null));
   #encryption = signal(
     /** @type {ATProtoSpacesEncryptionState} */ ({ state: "disabled" }),
   );
@@ -283,7 +283,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   did = this.#did.get;
   handle = this.#handle.get;
   space = this.#space.get;
-  error = this.#error.get;
+  problem = this.#problem.get;
   encryption = this.#encryption.get;
 
   /**
@@ -453,7 +453,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
             if (this.#isSessionError(err)) {
               this.#handleSessionLost();
             } else {
-              this.#setError(err);
+              this.#setProblem(err);
             }
           }
         } else {
@@ -465,8 +465,11 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
         } else {
           // Transient failure (offline, timeout, auth server hiccup). The
           // stored session is intact; retry on the next online event.
-          this.#error.value =
-            "Could not restore the AT Protocol session. Check your connection and try again.";
+          this.#problem.value = {
+            kind: "network",
+            message:
+              "Could not restore the AT Protocol session. Check your connection and try again.",
+          };
           console.warn("ATProto Spaces: failed to restore the session", err);
         }
       }
@@ -495,7 +498,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     this.#rpc = new Client({ handler: agent });
     this.#did.value = session.info.sub;
     this.#authenticated.value = true;
-    this.#error.value = null;
+    this.#problem.value = null;
     this.#space.value = null;
     this.#snapshots.clear();
     this.#applyWritesUnavailable = false;
@@ -554,7 +557,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     this.#handle.value = null;
     this.#space.value = null;
     this.#authenticated.value = false;
-    this.#error.value = null;
+    this.#problem.value = null;
     this.#snapshots.clear();
     this.#applyWritesUnavailable = false;
     this.#keyring = null;
@@ -593,8 +596,11 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    */
   #handleSessionLost() {
     this.#resetSession();
-    this.#error.value =
-      "Your AT Protocol session expired. Sign in again to resume syncing.";
+    this.#problem.value = {
+      kind: "auth",
+      message:
+        "Your AT Protocol session expired. Sign in again to resume syncing.",
+    };
 
     // Don't await: a failed refresh may still hold the OAuth lock. The queued
     // clear runs afterwards.
@@ -683,7 +689,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     this.#space.value = target;
     this.#sharing.value = "members";
-    this.#error.value = null;
+    this.#problem.value = null;
     return target;
   }
 
@@ -810,7 +816,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     if (!space) throw new Error("Could not create or find the library Space.");
 
     this.#space.value = space;
-    this.#error.value = null;
+    this.#problem.value = null;
     return space;
   }
 
@@ -1095,7 +1101,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       mode: this.#mode(),
       method,
     };
-    this.#error.value = null;
+    this.#problem.value = null;
   }
 
   /**
@@ -1240,7 +1246,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
         ? await this.#getBundles(name, bundle, ready)
         : await this.#getRecords(name, ready);
 
-      this.#error.value = null;
+      this.#problem.value = null;
       return values;
     } catch (err) {
       if (this.#isSessionError(err)) {
@@ -1250,7 +1256,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
         this.#encryption.value.state !== "unlocking"
       ) {
         // A locked library is a normal state; `encryption` drives the unlock UI.
-        this.#setError(err);
+        this.#setProblem(err);
       }
       throw err;
     }
@@ -1572,7 +1578,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
         await this.#putRecords(name, values, ready, options);
       }
 
-      this.#error.value = null;
+      this.#problem.value = null;
     } catch (err) {
       if (this.#isSessionError(err)) {
         this.#handleSessionLost();
@@ -1580,7 +1586,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
         this.#encryption.value.state !== "locked" &&
         this.#encryption.value.state !== "unlocking"
       ) {
-        this.#setError(err);
+        this.#setProblem(err);
       }
       throw err;
     }
@@ -2403,7 +2409,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     this.#settingsRevision++;
     this.#putLocalSettings(values);
     this.#markSettingsDirty();
-    this.#error.value = null;
+    this.#problem.value = null;
 
     await this.#ensureSettingsEncryption();
 
@@ -2928,7 +2934,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     }));
 
     this.#sharing.value = "members";
-    this.#error.value = null;
+    this.#problem.value = null;
     await this.refreshMembers();
     return { recoveryCode };
   }
@@ -3082,7 +3088,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     this.#sharing.value = "personal";
     this.#members.value = [];
-    this.#error.value = null;
+    this.#problem.value = null;
 
     // Settings edited while sharing were kept device-local. With the
     // personal policy restored they can now be written to the Space.
@@ -3151,7 +3157,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       as: null,
     }));
 
-    this.#error.value = null;
+    this.#problem.value = null;
     await this.refreshMembers();
     return did;
   }
@@ -3170,7 +3176,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       as: null,
     }));
 
-    this.#error.value = null;
+    this.#problem.value = null;
     await this.refreshMembers();
   }
 
@@ -3410,7 +3416,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       method: "device",
     };
     this.#joinRecovery.value = recoveryCode;
-    this.#error.value = null;
+    this.#problem.value = null;
   }
 
   // HIDDEN ITEMS
@@ -3703,7 +3709,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       console.warn("ATProto Spaces: could not set up settings Space", err);
     }
 
-    this.#error.value = null;
+    this.#problem.value = null;
     this.#epochDeks.clear();
     this.#epochKeyBytes.clear();
     this.#epochDeks.set(epoch, dek);
@@ -3716,7 +3722,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       progress: { done: 0, total: 1 },
     };
 
-    void this.#startMigration("device").catch((err) => this.#setError(err));
+    void this.#startMigration("device").catch((err) => this.#setProblem(err));
 
     return { recoveryCode };
   }
@@ -3901,7 +3907,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       if (this.#keyring.state === "migrating") {
         void this.#startMigration(method)
           .then(() => this.#reloadAll())
-          .catch((err) => this.#setError(err));
+          .catch((err) => this.#setProblem(err));
       } else {
         void this.#reloadAll().catch(() => {});
       }
@@ -3927,7 +3933,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     this.#dekBytes = null;
     this.#epochDeks.clear();
     this.#epochKeyBytes.clear();
-    this.#error.value = null;
+    this.#problem.value = null;
 
     if (this.#keyring) {
       this.#encryption.value = {
@@ -4139,8 +4145,11 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   /**
    * @param {unknown} err
    */
-  #setError(err) {
-    this.#error.value = err instanceof Error ? err.message : String(err);
+  #setProblem(err) {
+    this.#problem.value = {
+      kind: "other",
+      message: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 

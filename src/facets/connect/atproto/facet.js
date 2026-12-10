@@ -448,7 +448,7 @@ effect(() => {
   const spaceDid = spaces.did();
   const encryption = spaces.encryption();
   const spaceWorking = $spaceWorking.value;
-  const spaceError = $spaceError.value ?? spaces.error();
+  const spaceError = $spaceError.value ?? spaces.problem()?.message;
   const spaceNotice = $spaceNotice.value;
   const spacesSelected = outputOrchestrator.selected()?.id === SPACES_OUTPUT_ID;
   const recoveryCode = $recoveryCode.value;

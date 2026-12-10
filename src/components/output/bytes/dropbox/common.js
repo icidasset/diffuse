@@ -1,5 +1,13 @@
-import { getAccessToken } from "~/components/input/dropbox/common.js";
+import {
+  getAccessTokenResult,
+  invalidateAccessToken,
+} from "~/components/input/dropbox/common.js";
+
 import { APP_KEY } from "./constants.js";
+import {
+  DropboxOutputError,
+  classifyDropboxResponse,
+} from "./problem.js";
 
 /**
  * Dropbox API paths must be absolute (start with `/`) or empty for the app
@@ -17,35 +25,48 @@ function normalizePath(filePath) {
 /**
  * Download a file from the Dropbox app folder as raw bytes.
  *
- * The access token is obtained (and cached/auto-renewed) via the shared
- * `getAccessToken` helper, passing the **output** app key so the correct
- * refresh token is used.
+ * A 401 from a cached access token is retried once with a fresh token: the
+ * cache may hold a token Dropbox has already rotated out.
  *
  * @param {string} refreshToken - Long-lived refresh token for the output app.
  * @param {string} filePath - Path relative to the app folder root (e.g. "/tracks").
+ * @param {number} [retried]
  * @returns {Promise<Uint8Array | undefined>} The file bytes, or undefined if the file doesn't exist.
  */
-export async function getFile(refreshToken, filePath) {
+export async function getFile(refreshToken, filePath, retried = 0) {
   const path = normalizePath(filePath);
-  const accessToken = await getAccessToken(refreshToken, APP_KEY);
-  if (!accessToken) return undefined;
+  const token = await getAccessTokenResult(refreshToken, APP_KEY);
+  if ("problem" in token) throw new DropboxOutputError(token.problem);
 
   const resp = await fetch(
     "https://content.dropboxapi.com/2/files/download",
     {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${accessToken}`,
+        "Authorization": `Bearer ${token.accessToken}`,
         "Dropbox-API-Arg": JSON.stringify({ path }),
       },
     },
   );
 
-  // 409 from Dropbox means the file doesn't exist yet — not an error for us.
-  if (!resp.ok) return undefined;
+  if (resp.ok) {
+    const buffer = await resp.arrayBuffer();
+    return new Uint8Array(buffer);
+  }
 
-  const buffer = await resp.arrayBuffer();
-  return new Uint8Array(buffer);
+  if (resp.status === 401 && retried === 0) {
+    invalidateAccessToken(refreshToken);
+    return await getFile(refreshToken, filePath, 1);
+  }
+
+  const result = await classifyDropboxResponse(
+    resp,
+    `Could not read "${filePath}" from Dropbox.`,
+  );
+
+  if ("missing" in result) return undefined;
+
+  throw new DropboxOutputError(result.problem);
 }
 
 /**
@@ -58,22 +79,19 @@ export async function getFile(refreshToken, filePath) {
  * @param {string} refreshToken - Long-lived refresh token for the output app.
  * @param {string} filePath - Path relative to the app folder root (e.g. "/tracks").
  * @param {Uint8Array} data - The bytes to upload.
+ * @param {number} [retried]
  */
-export async function putFile(refreshToken, filePath, data) {
+export async function putFile(refreshToken, filePath, data, retried = 0) {
   const path = normalizePath(filePath);
-  const accessToken = await getAccessToken(refreshToken, APP_KEY);
-  if (!accessToken) {
-    throw new Error(
-      "Dropbox access token could not be refreshed. Please reconnect.",
-    );
-  }
+  const token = await getAccessTokenResult(refreshToken, APP_KEY);
+  if ("problem" in token) throw new DropboxOutputError(token.problem);
 
   const resp = await fetch(
     "https://content.dropboxapi.com/2/files/upload",
     {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${accessToken}`,
+        "Authorization": `Bearer ${token.accessToken}`,
         "Content-Type": "application/octet-stream",
         "Dropbox-API-Arg": JSON.stringify({
           path,
@@ -85,10 +103,25 @@ export async function putFile(refreshToken, filePath, data) {
     },
   );
 
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "");
-    throw new Error(
-      `Failed to upload "${filePath}" to Dropbox (${resp.status}): ${body}`,
-    );
+  if (resp.ok) return;
+
+  if (resp.status === 401 && retried === 0) {
+    invalidateAccessToken(refreshToken);
+    return await putFile(refreshToken, filePath, data, 1);
   }
+
+  const result = await classifyDropboxResponse(
+    resp,
+    `Could not upload "${filePath}" to Dropbox.`,
+  );
+
+  if ("missing" in result) {
+    throw new DropboxOutputError({
+      kind: "other",
+      status: resp.status,
+      message: `Dropbox reported a missing path while uploading "${filePath}".`,
+    });
+  }
+
+  throw new DropboxOutputError(result.problem);
 }

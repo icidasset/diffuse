@@ -2,7 +2,7 @@ import { BroadcastableDiffuseElement, query } from "~/common/element.js";
 import { computed, signal } from "~/common/signal.js";
 
 /**
- * @import { OutputElement, OutputManagerDeputy } from "@specs/components/output/types.d.ts"
+ * @import {OutputElement, OutputManagerDeputy, OutputProblem} from "@specs/components/output/types.d.ts"
  */
 
 /**
@@ -142,12 +142,12 @@ export class OutputTransformer extends BroadcastableDiffuseElement {
 
       // Other non-data related state
       ready: computed(() => this.output.signal()?.ready() ?? false),
-      error: computed(() => {
-        const output = /** @type {{ error?: () => string | null }} */ (
+      problem: computed(() => {
+        const output = /** @type {{ problem?: () => OutputProblem | null }} */ (
           this.output.signal()
         );
 
-        return output?.error?.() ?? null;
+        return output?.problem?.() ?? null;
       }),
     };
 

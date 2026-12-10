@@ -452,7 +452,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   did;        // string | null
   handle;     // string | null
   space;      // string | null  (at:space/...)
-  error;      // string | null
+  problem;    // OutputProblem | null (auth, config, network, …)
   encryption; // disabled | locked | unlocking | unlocked | migrating
   settingsEncryption; // disabled | locked | unlocked
   ready;      // connected; encryption may still be locked
@@ -656,7 +656,7 @@ space there is no credential exchange, no MAC, and no cross-PDS sync.
    error and the UI shows the unlock prompt.
 
 If the PDS answers `MethodNotImplemented`, `UnsupportedPolicy`, a 404 for the
-namespace, or another "spaces unsupported" error, set `error` and keep
+namespace, or another "spaces unsupported" error, set `problem` and keep
 `ready = false`. The user can select a different output.
 
 ### Reading a collection
@@ -1596,12 +1596,12 @@ Do not mix the two clients inside one output.
 | --- | --- |
 | No session / signed out | `ready = false`; `collection()` stays loading. UI offers `login(handle)`. |
 | Session restored offline | `ready = false`; reads/saves fail with a clear error. |
-| PDS lacks Spaces (`MethodNotImplemented`, `UnsupportedPolicy`, 404) | `error = "This PDS does not support AT Protocol Spaces yet."`; keep `ready = false`. |
+| PDS lacks Spaces (`MethodNotImplemented`, `UnsupportedPolicy`, 404) | `problem = { kind: "config", message: "This PDS does not support AT Protocol Spaces yet." }`; keep `ready = false`. |
 | Library encrypted and locked | `ready` stays true (connected); `encryption = locked`; `collection()` returns `error`; the UI shows the unlock prompt. |
 | Encryption migration in progress | `ready` stays true; `encryption = migrating` with progress; writes are encrypted; the UI shows progress. |
 | `SpaceAlreadyExists` on create | Continue with the deterministic URI. |
 | `SpaceNotFound` on read | Create the space, then return `[]`. |
-| `NotAuthorized` / scope missing | Set `error`; prompt the user to sign in again (the grant is stale). |
+| `NotAuthorized` / scope missing | Set `problem`; prompt the user to sign in again (the grant is stale). |
 | `RepoNotFound` / `RecordNotFound` | Normal empty state. |
 | 429 / 5xx / network | Retry with backoff; do not drop the snapshot. |
 | Record too large / validation error | Surface the error with the collection and rkey; do not silently drop data. |

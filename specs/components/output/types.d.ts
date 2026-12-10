@@ -17,6 +17,33 @@ export type OutputElement<Encoding = null> =
   & DiffuseElement
   & OutputManagerDeputy<Encoding>;
 
+export type OutputProblemKind =
+  | "auth"
+  | "config"
+  | "network"
+  | "quota"
+  | "rate-limit"
+  | "server"
+  | "other";
+
+/**
+ * A user-facing reason an output cannot sync.
+ *
+ * The local store keeps serving data while a problem is present; the problem
+ * tells the UI whether the user has to reconnect or whether it is transient.
+ */
+export type OutputProblem = {
+  kind: OutputProblemKind;
+  message: string;
+  status?: number;
+  code?: string;
+};
+
+/** Result of a remote storage read or write. */
+export type OutputStorageResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; problem: OutputProblem };
+
 export type OutputManagerDeputy<Encoding = null> =
   & Omit<OutputManager<Encoding>, "signals">
   & {
@@ -29,7 +56,7 @@ export type OutputManagerDeputy<Encoding = null> =
      * configurator keeps the selection and a notification orchestrator
      * surfaces the message.
      */
-    error?: SignalReader<string | null>;
+    problem?: SignalReader<OutputProblem | null>;
   };
 
 export type OutputManager<Encoding = null> = {

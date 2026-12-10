@@ -1,5 +1,8 @@
 import type { SignalReader } from "~/common/signal.d.ts";
-import type { OutputElement } from "@specs/components/output/types.d.ts";
+import type {
+  OutputElement,
+  OutputProblem,
+} from "@specs/components/output/types.d.ts";
 
 /**
  * How the library's data key was unlocked.
@@ -115,13 +118,13 @@ export type ATProtoSpacesOutputElement = OutputElement & {
   space: SignalReader<string | null>;
 
   /**
-   * The most recent user-facing error, or `null`.
+   * The most recent user-facing problem, or `null`.
    *
    * Set when the PDS does not support Spaces, the session lacks the space
    * scope, or a read/write fails in a way the caller should surface. It is
    * cleared on the next successful operation.
    */
-  error: SignalReader<string | null>;
+  problem: SignalReader<OutputProblem | null>;
 
   /**
    * Encryption state. `ready` stays true while connected; the UI should use

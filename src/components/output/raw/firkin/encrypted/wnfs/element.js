@@ -51,6 +51,7 @@ import {
 
 /**
  * @import { OutputElement, OutputManager } from "@specs/components/output/types.d.ts"
+ * @import { OutputProblem } from "@specs/components/output/types.d.ts"
  * @import { WnfsFirkinOutputElement } from "@specs/components/output/raw/firkin/encrypted/wnfs/types.d.ts"
  * @import { BundleSelector } from "~/common/bundles.d.ts"
  * @import { CollectionName } from "~/common/self-describing.js"
@@ -126,7 +127,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
 
   #isOnline = signal(navigator.onLine);
   #ready = signal(false);
-  #error = signal(/** @type {string | null} */ (null));
+  #problem = signal(/** @type {OutputProblem | null} */ (null));
   #session = signal(/** @type {Session | undefined} */ (undefined));
   #storage = signal(/** @type {Storage | undefined} */ (undefined));
   #lastPasskeyDid = signal(/** @type {string | undefined} */ (undefined));
@@ -209,7 +210,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     this.tracks = this.#manager.tracks;
 
     this.ready = computed(() => this.#ready.value && this.#isOnline.value);
-    this.error = this.#error.get;
+    this.problem = this.#problem.get;
   }
 
   // SIGNALS
@@ -296,7 +297,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     await this.#writeQueue.catch(() => {});
     await this.#flushUploads();
 
-    this.#error.value = null;
+    this.#problem.value = null;
 
     // Reset first: only a DID derived by *this* attempt may be shown, so a
     // cancelled prompt never leaves a stale one in the dialog.
@@ -365,7 +366,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     await IDB.set(IDB_STORAGE, storage);
     this.#storage.value = storage;
     this.#ready.value = true;
-    this.#error.value = null;
+    this.#problem.value = null;
 
     return {
       did: accountDid,
@@ -414,18 +415,21 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     this.#localFresh = false;
     this.#refreshing.clear();
     this.#ready.value = false;
-    this.#error.value = null;
+    this.#problem.value = null;
   }
 
   // RESTORE
 
   async #restore() {
-    this.#error.value = null;
+    this.#problem.value = null;
 
     const session = await readSession();
     if (!session) {
-      this.#error.value =
-        "Sign in with Firkin to restore your library. Your local cache is still available.";
+      this.#problem.value = {
+        kind: "auth",
+        message:
+          "Sign in with Firkin to restore your library. Your local cache is still available.",
+      };
       return;
     }
 
@@ -437,13 +441,19 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     /** @type {Storage | undefined} */
     const storage = await IDB.get(IDB_STORAGE);
     if (!storage || !(storage.privateKey instanceof CryptoKey)) {
-      this.#error.value =
-        "This device doesn't have the WNFS storage key. Sign in again to restore your library.";
+      this.#problem.value = {
+        kind: "auth",
+        message:
+          "This device doesn't have the WNFS storage key. Sign in again to restore your library.",
+      };
       return;
     }
     if (storage.apiBase !== session.apiBase || storage.did !== session.did) {
-      this.#error.value =
-        "The stored WNFS belongs to another Firkin account. Sign in with the matching account to restore it.";
+      this.#problem.value = {
+        kind: "auth",
+        message:
+          "The stored WNFS belongs to another Firkin account. Sign in with the matching account to restore it.",
+      };
       return;
     }
 
@@ -456,14 +466,19 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
         REGISTRY_ROOT,
       );
     } catch (err) {
-      this.#error.value =
-        "Could not reach Firkin. Your local cache is still available.";
+      this.#problem.value = {
+        kind: "network",
+        message: "Could not reach Firkin. Your local cache is still available.",
+      };
       throw err;
     }
 
     if (!rootCid) {
-      this.#error.value =
-        "No Firkin WNFS library was found for this account. Sign in again to create one.";
+      this.#problem.value = {
+        kind: "auth",
+        message:
+          "No Firkin WNFS library was found for this account. Sign in again to create one.",
+      };
       return;
     }
 
@@ -472,7 +487,7 @@ class WnfsFirkinOutput extends BroadcastedOutputElement {
     // is stale/missing. This keeps dashboard startup off the private forest.
     this.#storage.value = { ...storage, root: rootCid };
     this.#ready.value = true;
-    this.#error.value = null;
+    this.#problem.value = null;
     await this.#setLocalFreshness(rootCid, storage.root);
 
     if (rootCid !== storage.root) {

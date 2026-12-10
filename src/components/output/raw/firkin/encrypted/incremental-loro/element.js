@@ -71,7 +71,7 @@ import { verifySignature } from "./verify.js";
 
 /**
  * @import { SignalReader } from "~/common/signal.d.ts";
- * @import { OutputElement } from "@specs/components/output/types.d.ts";
+ * @import { OutputElement, OutputProblem } from "@specs/components/output/types.d.ts";
  * @import { BundleSelector } from "~/common/bundles.d.ts";
  * @import { CollectionName } from "~/common/self-describing.js";
  * @import { Track } from "~/definitions/types.d.ts";
@@ -117,11 +117,19 @@ const yieldToMain = () => new Promise((resolve) => setTimeout(resolve, 0));
 /**
  * User-facing reasons the output cannot sync while its local cache keeps
  * working. They are surfaced as notifications; the selection is never dropped.
+ *
+ * @type {OutputProblem}
  */
-const SESSION_ERROR =
-  "Your Firkin session is no longer valid. Sign in again to resume syncing.";
-const KEY_ERROR =
-  "This device doesn't have the output encryption key. Sign in again or unlock it with your passphrase.";
+const SESSION_PROBLEM = {
+  kind: "auth",
+  message: "Your Firkin session is no longer valid. Sign in again to resume syncing.",
+};
+
+/** @type {OutputProblem} */
+const KEY_PROBLEM = {
+  kind: "auth",
+  message: "This device doesn't have the output encryption key. Sign in again or unlock it with your passphrase.",
+};
 
 /**
  * The client's block cache, backed by the same IndexedDB entries the output
@@ -215,7 +223,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
   #workerViews = new Map();
 
   #workerStatus = signal(false);
-  #workerError = signal(/** @type {string | null} */ (null));
+  #workerProblem = signal(/** @type {OutputProblem | null} */ (null));
   #workerListening = false;
 
   /**
@@ -374,14 +382,14 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
         outputKey() !== undefined;
     });
 
-    this.error = computed(() => {
-      if (this.#workerMode.value) return this.#workerError.value;
+    this.problem = computed(() => {
+      if (this.#workerMode.value) return this.#workerProblem.value;
       if (!this.#isOnline.value) return null;
       if (!this.#loaded.value) return null;
       if (!this.#connectionChecked.value) return null;
       if (this.#connected.value && outputKey() !== undefined) return null;
 
-      return outputKey() === undefined ? KEY_ERROR : SESSION_ERROR;
+      return outputKey() === undefined ? KEY_PROBLEM : SESSION_PROBLEM;
     });
 
     // The session and the output encryption key are stored asynchronously, and
@@ -2559,7 +2567,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       this.#workerChannel = undefined;
       this.#workerListening = false;
       this.#workerMode.value = false;
-      this.#workerError.value = null;
+      this.#workerProblem.value = null;
 
       void this.#initialise();
       void this.#refreshConnected();
@@ -2584,9 +2592,7 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
 
     if (message.type === "status") {
       this.#workerStatus.value = Boolean(message.ready);
-      this.#workerError.value = typeof message.error === "string"
-        ? message.error
-        : null;
+      this.#workerProblem.value = message.problem ?? null;
     }
   };
 

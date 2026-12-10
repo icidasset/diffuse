@@ -6,6 +6,10 @@ import { safeDecodeURIComponent } from "~/common/utils.js";
 import {
   ACCESS_TOKEN_REFRESH_MARGIN_MS,
   DEFAULT_APP_KEY,
+  DROPBOX_AUTH_MESSAGE,
+  DROPBOX_NETWORK_MESSAGE,
+  DROPBOX_RATE_MESSAGE,
+  DROPBOX_SERVER_MESSAGE,
   SCHEME,
 } from "./constants.js";
 
@@ -91,30 +95,94 @@ export async function exchangeCode(code, codeVerifier, redirectUri, appKey = DEF
 }
 
 /**
+ * @typedef {import("@specs/components/output/types.d.ts").OutputProblem} OutputProblem
+ * @typedef {{ accessToken: string } | { problem: OutputProblem }} AccessTokenResult
+ */
+
+/**
  * In-memory cache of access tokens keyed by refresh token.
- * Each entry stores the token and its expiry timestamp.
+ * Each entry stores the token, its expiry timestamp and the in-flight refresh.
  *
- * @type {Map<string, { accessToken: string; expiresAt: number; inflight: Promise<string | null> | null }>}
+ * @type {Map<string, { accessToken: string; expiresAt: number; inflight: Promise<AccessTokenResult> | null }>}
  */
 const accessTokenCache = new Map();
 
 /**
- * Exchanges a refresh token for a fresh short-lived access token.
- *
- * Results are cached and reused until close to expiry. Concurrent calls
- * for the same refresh token share a single network request.
+ * @param {Response} resp
+ * @returns {Promise<OutputProblem>}
+ */
+async function tokenProblem(resp) {
+  const text = await resp.text().catch(() => "");
+
+  /** @type {any} */
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+
+  const code = typeof body?.error === "string" ? body.error : undefined;
+
+  if (resp.status === 400 && code === "invalid_grant") {
+    return {
+      kind: "auth",
+      status: resp.status,
+      code,
+      message: DROPBOX_AUTH_MESSAGE,
+    };
+  }
+
+  if (resp.status === 401 || resp.status === 403) {
+    return {
+      kind: "auth",
+      status: resp.status,
+      code,
+      message: DROPBOX_AUTH_MESSAGE,
+    };
+  }
+
+  if (resp.status === 429) {
+    return {
+      kind: "rate-limit",
+      status: resp.status,
+      code,
+      message: DROPBOX_RATE_MESSAGE,
+    };
+  }
+
+  if (resp.status >= 500) {
+    return {
+      kind: "server",
+      status: resp.status,
+      code,
+      message: DROPBOX_SERVER_MESSAGE,
+    };
+  }
+
+  return {
+    kind: "other",
+    status: resp.status,
+    code,
+    message: `Dropbox rejected the connection (${resp.status}).`,
+  };
+}
+
+/**
+ * Exchange a refresh token for a fresh access token, keeping the reason when
+ * the refresh fails.
  *
  * @param {string} refreshToken
  * @param {string} [appKey]
- * @returns {Promise<string | null>} The access token, or null if the refresh failed.
+ * @returns {Promise<AccessTokenResult>}
  */
-export function getAccessToken(refreshToken, appKey = DEFAULT_APP_KEY) {
+export function getAccessTokenResult(refreshToken, appKey = DEFAULT_APP_KEY) {
   const now = Date.now();
   const cached = accessTokenCache.get(refreshToken);
 
   // Return cached token if still valid (with a safety margin).
   if (cached && cached.expiresAt > now + ACCESS_TOKEN_REFRESH_MARGIN_MS) {
-    return Promise.resolve(cached.accessToken);
+    return Promise.resolve({ accessToken: cached.accessToken });
   }
 
   // If a refresh is already in flight for this token, piggyback on it.
@@ -122,6 +190,7 @@ export function getAccessToken(refreshToken, appKey = DEFAULT_APP_KEY) {
     return cached.inflight;
   }
 
+  /** @type {Promise<AccessTokenResult>} */
   const inflight = (async () => {
     try {
       const params = new URLSearchParams({
@@ -136,27 +205,74 @@ export function getAccessToken(refreshToken, appKey = DEFAULT_APP_KEY) {
         body: params,
       });
 
-      if (!resp.ok) return null;
+      if (!resp.ok) {
+        const problem = await tokenProblem(resp);
+        accessTokenCache.set(refreshToken, {
+          accessToken: "",
+          expiresAt: 0,
+          inflight: null,
+        });
+        return { problem };
+      }
 
       /** @type {{ access_token: string; expires_in: number }} */
       const data = await resp.json();
       const accessToken = data.access_token;
-      const expiresAt = now + data.expires_in * 1000;
+      const expiresAt = Date.now() + data.expires_in * 1000;
 
-      accessTokenCache.set(refreshToken, { accessToken, expiresAt, inflight: null });
-      return accessToken;
+      accessTokenCache.set(refreshToken, {
+        accessToken,
+        expiresAt,
+        inflight: null,
+      });
+      return { accessToken };
     } catch {
-      return null;
+      accessTokenCache.set(refreshToken, {
+        accessToken: "",
+        expiresAt: 0,
+        inflight: null,
+      });
+      return {
+        problem: { kind: "network", message: DROPBOX_NETWORK_MESSAGE },
+      };
     }
   })();
 
   if (cached) {
     cached.inflight = inflight;
   } else {
-    accessTokenCache.set(refreshToken, { accessToken: "", expiresAt: 0, inflight });
+    accessTokenCache.set(refreshToken, {
+      accessToken: "",
+      expiresAt: 0,
+      inflight,
+    });
   }
 
   return inflight;
+}
+
+/**
+ * Exchanges a refresh token for a fresh short-lived access token.
+ *
+ * Results are cached and reused until close to expiry. Concurrent calls
+ * for the same refresh token share a single network request.
+ *
+ * @param {string} refreshToken
+ * @param {string} [appKey]
+ * @returns {Promise<string | null>} The access token, or null if the refresh failed.
+ */
+export async function getAccessToken(refreshToken, appKey = DEFAULT_APP_KEY) {
+  const result = await getAccessTokenResult(refreshToken, appKey);
+  return "accessToken" in result ? result.accessToken : null;
+}
+
+/**
+ * Drop a cached access token so the next request refreshes it.
+ *
+ * @param {string} refreshToken
+ */
+export function invalidateAccessToken(refreshToken) {
+  accessTokenCache.delete(refreshToken);
 }
 
 ////////////////////////////////////////////

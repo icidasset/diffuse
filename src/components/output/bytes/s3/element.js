@@ -6,9 +6,12 @@ import { defineElement } from "~/common/element.js";
 
 const STORAGE_PREFIX = "diffuse/output/bytes/s3";
 
+/** How long before a transient remote problem is retried. */
+const RETRY_PROBLEM_MS = 30_000;
+
 /**
  * @import {ProxiedActions} from "~/common/worker.d.ts"
- * @import {OutputElement, OutputManager} from "@specs/components/output/types.d.ts"
+ * @import {OutputElement, OutputManager, OutputProblem} from "@specs/components/output/types.d.ts"
  * @import {Bucket} from "@specs/components/input/s3/types.d.ts"
  * @import {S3OutputElement, S3OutputWorkerActions} from "@specs/components/output/bytes/s3/types.d.ts"
  */
@@ -76,9 +79,19 @@ class S3Output extends BroadcastedOutputElement {
 
   // STATE
 
+  #problem = signal(/** @type {OutputProblem | null} */ (null));
+
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #retryTimer;
+
   ready = computed(() => {
-    return this.#bucket.value !== undefined && this.#isOnline.value;
+    return this.#bucket.value !== undefined &&
+      this.#isOnline.value &&
+      this.#problem.value?.kind !== "auth" &&
+      this.#problem.value?.kind !== "config";
   });
+
+  problem = this.#problem.get;
 
   // LIFECYCLE
 
@@ -102,10 +115,24 @@ class S3Output extends BroadcastedOutputElement {
   disconnectedCallback() {
     globalThis.removeEventListener("online", this.#online);
     globalThis.removeEventListener("offline", this.#offline);
+    this.#clearRetry();
   }
 
   #offline = () => this.#isOnline.set(false);
-  #online = () => this.#isOnline.set(true);
+  #online = () => {
+    this.#isOnline.set(true);
+
+    // A network problem is worth retrying as soon as connectivity returns.
+    const problem = this.#problem.value;
+    if (
+      problem &&
+      (problem.kind === "network" || problem.kind === "server" ||
+        problem.kind === "rate-limit")
+    ) {
+      this.#problem.value = null;
+      this.#reloadAll();
+    }
+  };
 
   // BUCKET
 
@@ -130,11 +157,14 @@ class S3Output extends BroadcastedOutputElement {
    */
   async setBucket(bucket) {
     this.#bucket.value = bucket;
+    this.#setProblem(null);
     await IDB.set(`${STORAGE_PREFIX}/bucket`, bucket);
+    this.#reloadAll();
   }
 
   async unsetBucket() {
     this.#bucket.value = undefined;
+    this.#setProblem(null);
     await IDB.del(`${STORAGE_PREFIX}/bucket`);
   }
 
@@ -144,15 +174,85 @@ class S3Output extends BroadcastedOutputElement {
   #get = async (name) => {
     const bucket = await this.getBucket();
     if (!bucket) return undefined;
-    return this.proxy.get({ bucket, name: this.#cat(name) });
+
+    const result = await this.proxy.get({ bucket, name: this.#cat(name) });
+    if (!result.ok) {
+      this.#setProblem(result.problem);
+      throw new Error(result.problem.message);
+    }
+
+    this.#setProblem(null);
+    return result.data;
   };
 
   /** @param {string} name; @param {any} data */
   #put = async (name, data) => {
     const bucket = await this.getBucket();
     if (!bucket) return undefined;
-    return this.proxy.put({ bucket, data, name: this.#cat(name) });
+
+    const result = await this.proxy.put({ bucket, data, name: this.#cat(name) });
+    if (!result.ok) {
+      this.#setProblem(result.problem);
+      throw new Error(result.problem.message);
+    }
+
+    this.#setProblem(null);
   };
+
+  // PROBLEMS
+
+  /** @param {OutputProblem | null} problem */
+  #setProblem(problem) {
+    this.#problem.value = problem;
+
+    if (
+      problem &&
+      (problem.kind === "network" || problem.kind === "server" ||
+        problem.kind === "rate-limit")
+    ) {
+      this.#scheduleRetry();
+      return;
+    }
+
+    this.#clearRetry();
+  }
+
+  #scheduleRetry() {
+    if (this.#retryTimer !== undefined) return;
+
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = undefined;
+
+      if (!this.#isOnline.value) {
+        this.#scheduleRetry();
+        return;
+      }
+
+      this.#problem.value = null;
+      this.#reloadAll();
+    }, RETRY_PROBLEM_MS);
+  }
+
+  #clearRetry() {
+    if (this.#retryTimer === undefined) return;
+
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+  }
+
+  #reloadAll() {
+    for (
+      const collection of [
+        this.collaborations,
+        this.facets,
+        this.playlistItems,
+        this.settings,
+        this.tracks,
+      ]
+    ) {
+      void collection.reload().catch(() => {});
+    }
+  }
 
   // 🛠️
 

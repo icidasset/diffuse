@@ -72,6 +72,7 @@ import {
  * @import { Firkin } from "@tokono.ma/firkin";
  * @import { Patch, State } from "./codec.js";
  * @import { CollectionName } from "~/common/self-describing.js";
+ * @import { OutputProblem } from "@specs/components/output/types.d.ts";
  */
 
 /**
@@ -100,11 +101,19 @@ const FIELD_CACHE_MAX = 50_000;
 /**
  * User-facing reasons the output cannot sync while its local cache keeps
  * working. They are surfaced as notifications; the selection is never dropped.
+ *
+ * @type {OutputProblem}
  */
-const SESSION_ERROR =
-  "Your Firkin session is no longer valid. Sign in again to resume syncing.";
-const KEY_ERROR =
-  "This device doesn't have the Record Sync field key. Sign in again to unlock it with your passphrase.";
+const SESSION_PROBLEM = {
+  kind: "auth",
+  message: "Your Firkin session is no longer valid. Sign in again to resume syncing.",
+};
+
+/** @type {OutputProblem} */
+const KEY_PROBLEM = {
+  kind: "auth",
+  message: "This device doesn't have the Record Sync field key. Sign in again to unlock it with your passphrase.",
+};
 
 /**
  * The newest version in a state.
@@ -324,7 +333,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   #workerViews = new Map();
 
   #workerStatus = signal(false);
-  #workerError = signal(/** @type {string | null} */ (null));
+  #workerProblem = signal(/** @type {OutputProblem | null} */ (null));
   #workerListening = false;
 
   /** The hybrid logical clock backing every version this engine writes. */
@@ -360,14 +369,14 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         fieldKey() !== undefined;
     });
 
-    this.error = computed(() => {
-      if (this.#workerMode.value) return this.#workerError.value;
+    this.problem = computed(() => {
+      if (this.#workerMode.value) return this.#workerProblem.value;
       if (!this.#isOnline.value) return null;
       if (!this.#loaded.value) return null;
       if (!this.#connectionChecked.value) return null;
       if (this.#connected.value && fieldKey() !== undefined) return null;
 
-      return fieldKey() === undefined ? KEY_ERROR : SESSION_ERROR;
+      return fieldKey() === undefined ? KEY_PROBLEM : SESSION_PROBLEM;
     });
 
     this.effect(() => {
@@ -1925,7 +1934,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       this.#workerChannel = undefined;
       this.#workerListening = false;
       this.#workerMode.value = false;
-      this.#workerError.value = null;
+      this.#workerProblem.value = null;
 
       void this.#initialise();
       void this.#refreshConnected();
@@ -1950,9 +1959,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
     if (message.type === "status") {
       this.#workerStatus.value = Boolean(message.ready);
-      this.#workerError.value = typeof message.error === "string"
-        ? message.error
-        : null;
+      this.#workerProblem.value = message.problem ?? null;
     }
   };
 

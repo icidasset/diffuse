@@ -15,7 +15,7 @@ import { signal } from "~/common/signal.js";
  *
  * Outputs keep working from their local store while a connection check or a
  * first sync is in flight, so a notification is only useful once the output
- * has had a fair chance to finish starting. Explicit errors (an expired
+ * has had a fair chance to finish starting. Explicit problems (an expired
  * session, a missing key) are reported immediately.
  */
 const PROBLEM_DELAY_MS = 30_000;
@@ -51,9 +51,11 @@ class OutputNotificationsOrchestrator extends DiffuseElement {
   /** @type {string | undefined} */
   #timerId;
 
-  /** Output id and message of the notification currently shown. */
+  /** Output id, title and message of the notification currently shown. */
   /** @type {string | undefined} */
   #notifiedId;
+  /** @type {string | undefined} */
+  #notifiedTitle;
   /** @type {string | undefined} */
   #notifiedMessage;
 
@@ -113,18 +115,18 @@ class OutputNotificationsOrchestrator extends DiffuseElement {
       return;
     }
 
-    const error = selected.error?.() ?? null;
+    const problem = selected.problem?.() ?? null;
     const ready = selected.ready?.() ?? true;
 
-    if (ready && !error) {
+    if (ready && !problem) {
       this.#clearTimer();
       this.#dismissNotified();
       return;
     }
 
-    if (error) {
+    if (problem) {
       this.#clearTimer();
-      this.#notify(selected, error);
+      this.#notifyProblem(selected, problem);
       return;
     }
 
@@ -133,7 +135,7 @@ class OutputNotificationsOrchestrator extends DiffuseElement {
     if (this.#notifiedId === selected.id) {
       // The explicit reason cleared but the output is still not ready. Keep
       // the notification accurate without re-adding one the user dismissed.
-      this.#notify(selected, null);
+      this.#notify(selected);
       return;
     }
 
@@ -151,39 +153,84 @@ class OutputNotificationsOrchestrator extends DiffuseElement {
       if (!this.#isOnline.value) return;
       if (current.ready?.() ?? true) return;
 
-      this.#notify(current, current.error?.() ?? null);
+      this.#notify(current);
     }, this.#delay);
   }
 
   /**
    * @param {OutputElement} output
-   * @param {string | null} error
    */
-  #notify(output, error) {
+  #notify(output) {
     const label = output.getAttribute("label") ?? output.id;
     const connect = output.getAttribute("connect");
-    const message = error ??
-      `${label} can't reach its server right now. Your library is saved locally and will sync when it reconnects.`;
 
-    // A dismissed notification stays dismissed until the condition changes.
-    if (this.#notifiedId === output.id && this.#notifiedMessage === message) {
-      return;
-    }
-
-    this.notifications?.add({
-      id: `output:${output.id}:connection`,
-      kind: "warning",
-      title: `Reconnect ${label}`,
-      message,
-      action: connect
+    this.#show(
+      output,
+      `Reconnect ${label}`,
+      `${label} can't reach its server right now. Your library is saved locally and will sync when it reconnects.`,
+      "warning",
+      connect
         ? {
           label: "Reconnect",
           href: `l/?path=${encodeURIComponent(connect)}`,
         }
         : undefined,
+    );
+  }
+
+  /**
+   * @param {OutputElement} output
+   * @param {import("@specs/components/output/types.d.ts").OutputProblem} problem
+   */
+  #notifyProblem(output, problem) {
+    const label = output.getAttribute("label") ?? output.id;
+    const connect = output.getAttribute("connect");
+    const needsAction = problem.kind === "auth" ||
+      problem.kind === "config" ||
+      problem.kind === "quota" ||
+      problem.kind === "other";
+
+    this.#show(
+      output,
+      needsAction ? `Reconnect ${label}` : `${label} sync paused`,
+      problem.message,
+      problem.kind === "quota" ? "error" : "warning",
+      needsAction && connect
+        ? {
+          label: "Reconnect",
+          href: `l/?path=${encodeURIComponent(connect)}`,
+        }
+        : undefined,
+    );
+  }
+
+  /**
+   * @param {OutputElement} output
+   * @param {string} title
+   * @param {string} message
+   * @param {import("@specs/components/engine/notifications/types.d.ts").NotificationKind} kind
+   * @param {{ label: string; href: string } | undefined} action
+   */
+  #show(output, title, message, kind, action) {
+    // A dismissed notification stays dismissed until the condition changes.
+    if (
+      this.#notifiedId === output.id &&
+      this.#notifiedTitle === title &&
+      this.#notifiedMessage === message
+    ) {
+      return;
+    }
+
+    this.notifications?.add({
+      id: `output:${output.id}:connection`,
+      kind,
+      title,
+      message,
+      action,
     });
 
     this.#notifiedId = output.id;
+    this.#notifiedTitle = title;
     this.#notifiedMessage = message;
   }
 
@@ -192,6 +239,7 @@ class OutputNotificationsOrchestrator extends DiffuseElement {
 
     this.notifications?.dismiss(`output:${this.#notifiedId}:connection`);
     this.#notifiedId = undefined;
+    this.#notifiedTitle = undefined;
     this.#notifiedMessage = undefined;
   }
 

@@ -8,9 +8,12 @@ import { APP_KEY, PKCE_VERIFIER_KEY } from "./constants.js";
 
 const STORAGE_PREFIX = "diffuse/output/bytes/dropbox";
 
+/** How long before a transient remote problem is retried. */
+const RETRY_PROBLEM_MS = 30_000;
+
 /**
  * @import {ProxiedActions} from "~/common/worker.d.ts"
- * @import {OutputElement, OutputManager} from "@specs/components/output/types.d.ts"
+ * @import {OutputElement, OutputManager, OutputProblem} from "@specs/components/output/types.d.ts"
  * @import {DropboxOutputElement, DropboxOutputWorkerActions} from "@specs/components/output/bytes/dropbox/types.d.ts"
  */
 
@@ -82,9 +85,19 @@ class DropboxOutput extends BroadcastedOutputElement {
 
   // STATE
 
+  #problem = signal(/** @type {OutputProblem | null} */ (null));
+
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #retryTimer;
+
   ready = computed(() => {
-    return this.#refreshToken.value !== undefined && this.#isOnline.value;
+    return this.#refreshToken.value !== undefined &&
+      this.#isOnline.value &&
+      this.#problem.value?.kind !== "auth" &&
+      this.#problem.value?.kind !== "config";
   });
+
+  problem = this.#problem.get;
 
   // LIFECYCLE
 
@@ -108,10 +121,24 @@ class DropboxOutput extends BroadcastedOutputElement {
   disconnectedCallback() {
     globalThis.removeEventListener("online", this.#online);
     globalThis.removeEventListener("offline", this.#offline);
+    this.#clearRetry();
   }
 
   #offline = () => this.#isOnline.set(false);
-  #online = () => this.#isOnline.set(true);
+  #online = () => {
+    this.#isOnline.set(true);
+
+    // A network problem is worth retrying as soon as connectivity returns.
+    const problem = this.#problem.value;
+    if (
+      problem &&
+      (problem.kind === "network" || problem.kind === "server" ||
+        problem.kind === "rate-limit")
+    ) {
+      this.#problem.value = null;
+      this.#reloadAll();
+    }
+  };
 
   // REFRESH TOKEN
 
@@ -136,11 +163,14 @@ class DropboxOutput extends BroadcastedOutputElement {
    */
   async setRefreshToken(token) {
     this.#refreshToken.value = token;
+    this.#setProblem(null);
     await IDB.set(`${STORAGE_PREFIX}/refresh_token`, token);
+    this.#reloadAll();
   }
 
   async unsetRefreshToken() {
     this.#refreshToken.value = undefined;
+    this.#setProblem(null);
     await IDB.del(`${STORAGE_PREFIX}/refresh_token`);
   }
 
@@ -178,15 +208,92 @@ class DropboxOutput extends BroadcastedOutputElement {
   #get = async (name) => {
     const refreshToken = await this.getRefreshToken();
     if (!refreshToken) return undefined;
-    return this.proxy.get({ refreshToken, name: this.#cat(name) });
+
+    const result = await this.proxy.get({
+      refreshToken,
+      name: this.#cat(name),
+    });
+    if (!result.ok) {
+      this.#setProblem(result.problem);
+      throw new Error(result.problem.message);
+    }
+
+    this.#setProblem(null);
+    return result.data;
   };
 
   /** @param {string} name; @param {any} data */
   #put = async (name, data) => {
     const refreshToken = await this.getRefreshToken();
     if (!refreshToken) return undefined;
-    return this.proxy.put({ refreshToken, data, name: this.#cat(name) });
+
+    const result = await this.proxy.put({
+      refreshToken,
+      data,
+      name: this.#cat(name),
+    });
+    if (!result.ok) {
+      this.#setProblem(result.problem);
+      throw new Error(result.problem.message);
+    }
+
+    this.#setProblem(null);
   };
+
+  // PROBLEMS
+
+  /** @param {OutputProblem | null} problem */
+  #setProblem(problem) {
+    this.#problem.value = problem;
+
+    if (
+      problem &&
+      (problem.kind === "network" || problem.kind === "server" ||
+        problem.kind === "rate-limit")
+    ) {
+      this.#scheduleRetry();
+      return;
+    }
+
+    this.#clearRetry();
+  }
+
+  #scheduleRetry() {
+    if (this.#retryTimer !== undefined) return;
+
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = undefined;
+
+      if (!this.#isOnline.value) {
+        this.#scheduleRetry();
+        return;
+      }
+
+      this.#problem.value = null;
+      this.#reloadAll();
+    }, RETRY_PROBLEM_MS);
+  }
+
+  #clearRetry() {
+    if (this.#retryTimer === undefined) return;
+
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+  }
+
+  #reloadAll() {
+    for (
+      const collection of [
+        this.collaborations,
+        this.facets,
+        this.playlistItems,
+        this.settings,
+        this.tracks,
+      ]
+    ) {
+      void collection.reload().catch(() => {});
+    }
+  }
 
   // 🛠️
 

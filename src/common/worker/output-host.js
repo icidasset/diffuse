@@ -68,7 +68,7 @@ export function hostOutput({ ns, localName, collections, loadClass }) {
       ns,
       type: "status",
       ready: element.ready(),
-      error: element.error?.() ?? null,
+      problem: element.problem?.() ?? null,
     });
   }
 
@@ -135,7 +135,7 @@ export function hostOutput({ ns, localName, collections, loadClass }) {
       broadcast({
         type: "status",
         ready: element.ready(),
-        error: element.error?.() ?? null,
+        problem: element.problem?.() ?? null,
       });
     });
 

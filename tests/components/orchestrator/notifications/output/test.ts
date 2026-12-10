@@ -7,7 +7,7 @@ import { testWeb } from "@tests/common/index.ts";
 // so it can't reference module-scope values. Keys are inlined on purpose.
 
 describe("components/orchestrator/notifications/output", () => {
-  it("reports an output error and dismisses it when the error clears", async () => {
+  it("reports an output problem and dismisses it when the problem clears", async () => {
     const result = await testWeb(async () => {
       const { signal } = await import("~/common/signal.js");
       const { CLASS: Configurator } = await import(
@@ -20,7 +20,7 @@ describe("components/orchestrator/notifications/output", () => {
         "~/components/orchestrator/notifications/output/element.js"
       );
 
-      const error = signal<string | null>(null);
+      const problem = signal<{ kind: "auth"; message: string } | null>(null);
 
       class FakeOutput extends HTMLElement {
         identifier = "fake-output";
@@ -30,7 +30,7 @@ describe("components/orchestrator/notifications/output", () => {
         settings = FakeOutput.collection();
         tracks = FakeOutput.collection();
         ready = () => true;
-        error = error.get;
+        problem = problem.get;
 
         static collection() {
           return {
@@ -64,13 +64,16 @@ describe("components/orchestrator/notifications/output", () => {
 
       await configurator.select(output.id);
 
-      error.value = "Your AT Protocol session expired. Sign in again.";
+      problem.value = {
+        kind: "auth",
+        message: "Your AT Protocol session expired. Sign in again.",
+      };
 
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       const added = notifications.notifications();
 
-      error.value = null;
+      problem.value = null;
 
       await new Promise((resolve) => setTimeout(resolve, 50));
 
@@ -88,6 +91,104 @@ describe("components/orchestrator/notifications/output", () => {
     expect(result.added[0].action?.href).toBe(
       `l/?path=${encodeURIComponent("facets/connect/firkin/index.tile")}`,
     );
+    expect(result.remaining.length).toBe(0);
+  });
+
+  it("uses the problem kind to choose the reconnect vs paused notification", async () => {
+    const result = await testWeb(async () => {
+      const { signal } = await import("~/common/signal.js");
+      const { CLASS: Configurator } = await import(
+        "~/components/configurator/output/element.js"
+      );
+      const { CLASS: Notifications } = await import(
+        "~/components/engine/notifications/element.js"
+      );
+      const { CLASS: Orchestrator } = await import(
+        "~/components/orchestrator/notifications/output/element.js"
+      );
+
+      const problem = signal<{
+        kind: "auth" | "network";
+        message: string;
+      } | null>(null);
+
+      class FakeOutput extends HTMLElement {
+        identifier = "fake-output";
+        collaborations = FakeOutput.collection();
+        facets = FakeOutput.collection();
+        playlistItems = FakeOutput.collection();
+        settings = FakeOutput.collection();
+        tracks = FakeOutput.collection();
+        ready = () => true;
+        problem = problem.get;
+
+        static collection() {
+          return {
+            collection: () => ({ state: "loaded", data: [] }),
+            save: async () => {},
+            reload: async () => {},
+          };
+        }
+      }
+
+      customElements.define("test-output-notify-problem", FakeOutput);
+
+      const configurator = new Configurator();
+      configurator.id = "problem-configurator";
+
+      const output = new FakeOutput();
+      output.id = "problem-output";
+      output.setAttribute("label", "Dropbox");
+      output.setAttribute("connect", "facets/connect/dropbox/index.tile");
+      configurator.append(output);
+      document.body.append(configurator);
+
+      const notifications = new Notifications();
+      notifications.id = "problem-engine";
+      document.body.append(notifications);
+
+      const orchestrator = new Orchestrator();
+      orchestrator.setAttribute(
+        "configurator-selector",
+        "#problem-configurator",
+      );
+      orchestrator.setAttribute("notifications-selector", "#problem-engine");
+      document.body.append(orchestrator);
+
+      await configurator.select(output.id);
+
+      problem.value = {
+        kind: "auth",
+        message: "Your Dropbox connection expired.",
+      };
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const auth = notifications.notifications();
+
+      problem.value = {
+        kind: "network",
+        message: "Could not reach Dropbox.",
+      };
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const network = notifications.notifications();
+
+      problem.value = null;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      return {
+        auth,
+        network,
+        remaining: notifications.notifications(),
+      };
+    });
+
+    expect(result.auth.length).toBe(1);
+    expect(result.auth[0].title).toBe("Reconnect Dropbox");
+    expect(result.auth[0].action?.href).toBe(
+      `l/?path=${encodeURIComponent("facets/connect/dropbox/index.tile")}`,
+    );
+    expect(result.network.length).toBe(1);
+    expect(result.network[0].title).toBe("Dropbox sync paused");
+    expect(result.network[0].action).toBe(undefined);
     expect(result.remaining.length).toBe(0);
   });
 
