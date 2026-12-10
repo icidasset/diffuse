@@ -168,7 +168,7 @@
     "kind": "prelude",
     "category": "Data",
     "tags": ["base"],
-    "desc": "The default setup for track artwork retrieval. Adds support for: input artwork, embedded audio metadata, and MusicBrainz."
+    "desc": "The default setup for track artwork retrieval. Adds support for: input artwork, embedded audio metadata, MusicBrainz, and the iTunes Search API."
   },
   {
     "url": "facets/data/input-bundle/index.tile",

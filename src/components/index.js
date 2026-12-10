@@ -1,5 +1,6 @@
 import * as _ArtworkAudioMetadata from "./artwork/audio-metadata/element.js"
 import * as _ArtworkInput from "./artwork/input/element.js"
+import * as _ArtworkItunes from "./artwork/itunes/element.js"
 import * as _ArtworkLastFm from "./artwork/last.fm/element.js"
 import * as _ArtworkMusicbrainz from "./artwork/musicbrainz/element.js"
 import * as _CollaborationAtproto from "./collaboration/atproto/element.js"
@@ -68,6 +69,7 @@ import * as _UploadWebdav from "./upload/webdav/element.js"
 export const artwork = {
   audioMetadata: _ArtworkAudioMetadata,
   input: _ArtworkInput,
+  itunes: _ArtworkItunes,
   lastFm: _ArtworkLastFm,
   musicbrainz: _ArtworkMusicbrainz,
 }

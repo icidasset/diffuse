@@ -29,6 +29,12 @@ export default {
         "Fetches artwork by delegating to the configured input element's artwork method.",
     },
     {
+      url: "components/artwork/itunes/element.js",
+      title: "Apple iTunes",
+      desc:
+        "Fetches cover art from the iTunes Search API using track artist and album tags.",
+    },
+    {
       url: "components/artwork/last.fm/element.js",
       title: "Last.fm",
       desc:
