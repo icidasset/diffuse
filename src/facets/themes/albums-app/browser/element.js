@@ -1753,6 +1753,12 @@ class Browser extends DiffuseElement {
    * @param {Track} track
    */
   #fetchAlbumArt(key, track) {
+    // Rendering can start before the artwork orchestrator has been wired up
+    // (its custom element resolves on a later microtask). Don't fetch yet:
+    // doing so would cache "no artwork" for every album visible at that
+    // moment. Reading the signal here subscribes the render to it, so this
+    // view re-runs and fetches once the orchestrator is available.
+    if (!this.$artwork.value) return;
     if (this.#coverArtCache.has(key)) return;
     if (this.#pendingArtFetch.has(key)) return;
     this.#pendingArtFetch.add(key);
@@ -1976,6 +1982,9 @@ class Browser extends DiffuseElement {
    * @param {() => Track | undefined} resolveTrack
    */
   #ensureRowArt(key, resolveTrack) {
+    // Same readiness guard as #fetchAlbumArt; this read happens during
+    // render, so the catalog re-renders when artwork becomes available.
+    if (!this.$artwork.value) return;
     if (this.#coverArtCache.has(key)) return;
     if (this.#pendingArtFetch.has(key)) return;
 
