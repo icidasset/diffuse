@@ -2725,12 +2725,15 @@ class Browser extends DiffuseElement {
               this.$controller.value?.$audio.value?.play({ audioId: now.id }),
           }]
           : []),
-        ...future.map((item, i) => ({
+        ...future.map((item) => ({
           id: item.id,
           current: false,
           click: () => {
             if (!queue) return;
-            queue.move({ key: item.key, to: offset + i });
+            // Move the clicked item to the front of the upcoming queue so
+            // `shift()` promotes it to `now` instead of the item that was
+            // previously next.
+            queue.move({ key: item.key, to: offset });
             queue.shift();
             this.$controller.value?.$audio.value?.play({ audioId: item.id });
           },
