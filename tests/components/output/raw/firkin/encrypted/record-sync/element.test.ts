@@ -582,8 +582,10 @@ describe("components/output/raw/firkin/encrypted/record-sync", () => {
       expect(replayed).toEqual(["t1", "t2", "t3", "t4"]);
 
       // A real read's 401 marks the output unusable; there is no separate
-      // auth probe.
-      const readyAfterAuthFailure = await pageA.evaluate(async () => {
+      // auth probe. The element first tries to re-publish the session
+      // delegation, which this inline session cannot do, so the disconnected
+      // state follows asynchronously.
+      await pageA.evaluate(async () => {
         const { ApiError, Firkin } = await import("~/vendor/firkin/index.js");
         const current = Firkin.prototype.registryNames;
 
@@ -598,11 +600,17 @@ describe("components/output/raw/firkin/encrypted/record-sync", () => {
         } finally {
           Firkin.prototype.registryNames = current;
         }
-
-        return globalThis.__el.ready();
       });
 
-      expect(readyAfterAuthFailure).toBe(false);
+      const readyAfterAuthFailure = await until(
+        () =>
+          pageA.evaluate(() =>
+            globalThis.__el.ready() === false ? "unready" : undefined
+          ),
+        2_000,
+      );
+
+      expect(readyAfterAuthFailure).toBe("unready");
     } finally {
       await pageA.close();
       await pageB.close();

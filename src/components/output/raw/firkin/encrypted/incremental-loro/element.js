@@ -11,7 +11,13 @@ import {
   byUriScheme,
 } from "~/common/bundles.js";
 import { collectionSchema } from "~/common/self-describing.js";
-import { getSessionClient, isUnauthorized, sessionScope } from "~/common/firkin/session.js";
+import {
+  ensureSessionDelegation,
+  getSessionClient,
+  isUnauthorized,
+  republishSessionDelegation,
+  sessionScope,
+} from "~/common/firkin/session.js";
 import { writeIfNewer } from "~/common/firkin/storage.js";
 import {
   HINT_DEBOUNCE_MS,
@@ -247,6 +253,9 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
 
   /** @type {Promise<void> | undefined} */
   #refreshing;
+
+  /** @type {Promise<void> | undefined} */
+  #recovering;
 
   /** Set when a check is requested while one is already in flight. */
   #refreshAgain = false;
@@ -745,6 +754,15 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
       const client = await getSessionClient({ cache: blockCache });
       if (this.#workerMode.value) return;
 
+      if (client) {
+        // A delegated session references its proof by CID, so the instance
+        // has to still hold it. Publishing is idempotent and needs only the
+        // session key, which lets an instance whose delegation store was
+        // re-created accept this session again without a passkey prompt.
+        await ensureSessionDelegation(client.session);
+        if (this.#workerMode.value) return;
+      }
+
       if (!client) {
         this.#accountKey = undefined;
         this.#invalidateListings();
@@ -788,6 +806,12 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
    * a transient network or server error must not mark the output as
    * unavailable.
    *
+   * A by-CID session also fails when the instance no longer has its delegation
+   * store (a restart, or a deployment whose storage was re-created), even
+   * though the session key itself is valid. Try re-publishing the delegation
+   * before declaring the output disconnected; a genuinely revoked or expired
+   * session fails the retry and disconnects as before.
+   *
    * @param {unknown} err
    * @param {string} message
    */
@@ -796,9 +820,42 @@ class FirkinLoroOutput extends BroadcastedOutputElement {
 
     if (!isUnauthorized(err)) return;
 
-    this.#invalidateListings();
-    this.#connected.value = false;
-    this.#closeChannel();
+    void this.#recoverSession();
+  }
+
+  #recoverSession() {
+    this.#recovering ??= (async () => {
+      const client = await getSessionClient({ cache: blockCache });
+      if (!client) return false;
+      if (client.session.expiresAt <= Date.now()) return false;
+
+      return await republishSessionDelegation(client.session).catch(() =>
+        false
+      );
+    })()
+      .then(async (recovered) => {
+        if (recovered) {
+          // The rejected reads and writes were not applied; retry them once
+          // the proof is accepted again. A dirty save is pushed by
+          // `#pushUnpushed`, and a failed read is repeated by `#pull`.
+          this.#invalidateListings();
+          this.#connected.value = true;
+
+          await this.#pulling?.catch(() => {});
+          void this.#pushUnpushed();
+          void this.#pull();
+          return;
+        }
+
+        this.#invalidateListings();
+        this.#connected.value = false;
+        this.#closeChannel();
+      })
+      .finally(() => {
+        this.#recovering = undefined;
+      });
+
+    return this.#recovering;
   }
 
   // HINTS

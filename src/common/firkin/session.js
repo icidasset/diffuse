@@ -1,6 +1,7 @@
 import * as IDB from "idb-keyval";
 import {
   ApiError,
+  CMD,
   delegationTokenSource,
   Firkin,
   inlineInvocation,
@@ -81,6 +82,189 @@ export async function saveSession(session) {
 
 export async function deleteSession() {
   await IDB.del(IDB_SESSION);
+}
+
+/**
+ * Persist a session unless another tab replaced it meanwhile.
+ *
+ * Publishing can finish after a new sign-in, and that newer session must not
+ * be overwritten with the older proof (or its inline fallback). A missing
+ * record means the user signed out; never resurrect it.
+ *
+ * @param {Session} session
+ */
+async function saveSessionIfCurrent(session) {
+  const stored =
+    /** @type {Session | undefined} */ (await IDB.get(IDB_SESSION));
+
+  if (!stored || stored.proofCid !== session.proofCid) return;
+
+  await IDB.set(IDB_SESSION, session);
+}
+
+/**
+ * Publish the session delegation to the server's delegation store so tokens
+ * can reference it by CID. Idempotent, so it is safe to run on every restore.
+ *
+ * Falls back to inline proofs on servers that have no delegation store.
+ *
+ * @param {Session} session
+ * @returns {Promise<boolean>} Whether the server now holds the delegation.
+ */
+export async function publishSessionDelegation(session) {
+  const sessionSigner = WebCryptoSigner.fromPersisted(
+    session.privateKey,
+    session.publicKey,
+  );
+
+  const rb = clientForSession({ ...session, inlineProofs: true });
+
+  let published = false;
+
+  try {
+    // Bootstrap token: the delegation is not stored yet, so its proof has to
+    // travel inline for this one call. Publishing is its own capability.
+    const token = await inlineInvocation(sessionSigner, {
+      command: `${CMD.delegationPublish}/${session.proofCid}`,
+      proofs: [{ proof: session.proof, cid: session.proofCid }],
+      expireIn: 60,
+    });
+
+    await rb.publishDelegation(
+      { proof: session.proof, cid: session.proofCid },
+      { token },
+    );
+    session.inlineProofs = false;
+    published = true;
+  } catch (err) {
+    // A network failure says nothing about the server's store: keep a
+    // published session published (its reads may still work), while a fresh
+    // sign-in stays on the inline bootstrap shape it started with. A server
+    // response (missing store, revoked proof, quota) is a reason to inline.
+    if (err instanceof ApiError || session.inlineProofs !== false) {
+      session.inlineProofs = true;
+    }
+
+    console.warn(
+      session.inlineProofs
+        ? "Could not publish the Firkin session delegation; falling back to inline proofs:"
+        : "Could not reach Firkin to publish the session delegation; keeping it published:",
+      err,
+    );
+  }
+
+  try {
+    await saveSessionIfCurrent(session);
+  } catch (err) {
+    console.warn("Could not persist the Firkin session:", err);
+  }
+
+  return published;
+}
+
+/**
+ * Delegations this realm published, so outputs that start together share one
+ * request. Keyed by server + proof CID.
+ *
+ * @type {Map<string, Promise<boolean>>}
+ */
+const publications = new Map();
+
+/** Recovery publishes currently in flight, by the same key. */
+/** @type {Map<string, Promise<boolean>>} */
+const recoveries = new Map();
+
+/** When each delegation was last re-published, to bound recovery retries. */
+/** @type {Map<string, number>} */
+const recoveryAttempts = new Map();
+
+/** Minimum gap between recovery publishes for one delegation. */
+export const RECOVERY_COOLDOWN_MS = 60_000;
+
+/**
+ * @param {Session} session
+ */
+function delegationKey(session) {
+  return `${session.apiBase}\u0000${session.proofCid}`;
+}
+
+/**
+ * Make sure a session that references its delegation by CID still has it in
+ * the server's store.
+ *
+ * An instance that was restarted or re-created without its delegation store
+ * no longer holds the proof, and every read and write then fails as
+ * unauthorized even though the session key is valid. Publishing is idempotent
+ * and needs no passkey, so this is cheap insurance against a session looking
+ * disconnected.
+ *
+ * @param {Session} session
+ * @returns {Promise<boolean>} Whether the server holds the delegation.
+ */
+export async function ensureSessionDelegation(session) {
+  if (session.inlineProofs) return false;
+
+  const key = delegationKey(session);
+  let pending = publications.get(key);
+
+  if (!pending) {
+    pending = publishSessionDelegation(session);
+    publications.set(key, pending);
+
+    // Only a successful publish is cached. A failure is retried on the next
+    // check; one that fell back to inline proofs short-circuits there anyway.
+    pending.then(
+      (published) => {
+        if (!published) publications.delete(key);
+      },
+      () => publications.delete(key),
+    );
+  }
+
+  return await pending;
+}
+
+/**
+ * Re-publish a session's delegation after the server rejected it.
+ *
+ * Unlike `ensureSessionDelegation`, this ignores the publish cache: a server
+ * no longer accepting the proof is exactly the case worth retrying. It is
+ * limited to one attempt per delegation per minute, so a revoked or expired
+ * delegation cannot cause a retry loop.
+ *
+ * Resolves true when the caller should retry its operation: the delegation
+ * was published again, or publishing failed and the session fell back to
+ * inline proofs (a shape that does not need the store).
+ *
+ * @param {Session} session
+ * @returns {Promise<boolean>}
+ */
+export function republishSessionDelegation(session) {
+  if (session.inlineProofs) return Promise.resolve(false);
+
+  const key = delegationKey(session);
+
+  const pending = recoveries.get(key);
+  if (pending) return pending;
+
+  const last = recoveryAttempts.get(key) ?? 0;
+  if (Date.now() - last < RECOVERY_COOLDOWN_MS) {
+    return Promise.resolve(false);
+  }
+
+  recoveryAttempts.set(key, Date.now());
+
+  const run = publishSessionDelegation(session).then(
+    () => true,
+    () => false,
+  );
+
+  recoveries.set(key, run);
+  run.finally(() => {
+    if (recoveries.get(key) === run) recoveries.delete(key);
+  });
+
+  return run;
 }
 
 /**

@@ -10,6 +10,7 @@
 - Added a File explorer window to the Winamp theme.
 - Firkin files are now addressed by host and CID, so they can be resolved outside the owner's session; the File Manager can now create the account source.
 - Unavailable outputs now notify instead of being deselected, and S3/Dropbox sync problems are reported with clearer details and retries.
+- Firkin outputs recover from an instance that no longer has their session delegation by re-publishing it instead of asking for a new sign-in.
 - The Loro output engine now runs in a SharedWorker, keeping applies and imports off the main thread; decrypted Record Sync fields are cached.
 - Record Sync now persists freshly listed tracks, and File Manager source processing is scoped to the affected source.
 - Fixed duplicate scrobbles from retry storms, Albums.app queue clicks, missing artwork caching, and Teal.fm scrobbles leaking private track URIs.

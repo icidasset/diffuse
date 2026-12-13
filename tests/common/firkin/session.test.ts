@@ -65,6 +65,119 @@ describe("common/firkin/session", () => {
     });
   });
 
+  it("publishes a by-CID delegation once, and re-publishes on recovery", async () => {
+    const result = await testWeb(async () => {
+      const { Signer, delegate, WebCryptoSigner } = await import(
+        "~/vendor/firkin/index.js"
+      );
+
+      // Sign through the SDK's pure-JS signer: the test browser's WebCrypto
+      // predates native Ed25519. Verification is not exercised here.
+      const hex = (bytes) =>
+        Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+      const signerByPub = new Map();
+      const ogSign = WebCryptoSigner.prototype.sign;
+
+      WebCryptoSigner.prototype.sign = async function (message) {
+        const signer = this.pubkeyBytes
+          ? signerByPub.get(hex(this.pubkeyBytes))
+          : undefined;
+
+        if (signer) return signer.sign(message);
+        return ogSign.call(this, message);
+      };
+
+      /** @type {string[]} */
+      const publishes = [];
+      const realFetch = globalThis.fetch;
+
+      globalThis.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+
+        if (url.startsWith("https://firkin.test/v1/tokens/delegation/")) {
+          publishes.push(url);
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        throw new Error(`unexpected call: ${init?.method ?? "GET"} ${url}`);
+      };
+
+      try {
+        const IDB = await import("idb-keyval");
+
+        const sessionSigner = await Signer.fromSeed(
+          crypto.getRandomValues(new Uint8Array(32)),
+        );
+        signerByPub.set(hex(sessionSigner.pubkeyBytes), sessionSigner);
+
+        // Persistence and token minting only sign through the shim above, so a
+        // widely-supported P-256 handle stands in for the session key.
+        const sessionKey = await crypto.subtle.generateKey(
+          { name: "ECDSA", namedCurve: "P-256" },
+          false,
+          ["sign"],
+        );
+
+        const accountSigner = await Signer.fromSeed(
+          crypto.getRandomValues(new Uint8Array(32)),
+        );
+        const { proof, cid: proofCid } = await delegate(accountSigner, {
+          subject: accountSigner.did(),
+          audience: sessionSigner.did(),
+          command: "/firkin",
+          expireIn: 60 * 60,
+        });
+
+        const session = {
+          apiBase: "https://firkin.test",
+          did: accountSigner.did(),
+          privateKey: sessionKey.privateKey,
+          publicKey: sessionSigner.pubkeyBytes,
+          proof,
+          proofCid,
+          expiresAt: Date.now() + 60 * 60 * 1000,
+          inlineProofs: false,
+        };
+
+        await IDB.set("diffuse/firkin/session", session);
+
+        const { ensureSessionDelegation, republishSessionDelegation } =
+          await import("~/common/firkin/session.js");
+
+        const ensured = await ensureSessionDelegation({ ...session });
+        const cached = await ensureSessionDelegation({ ...session });
+        const afterEnsure = publishes.length;
+
+        const recovered = await republishSessionDelegation({ ...session });
+        const throttled = await republishSessionDelegation({ ...session });
+
+        return {
+          ensured,
+          cached,
+          afterEnsure,
+          recovered,
+          throttled,
+          total: publishes.length,
+        };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    expect(result).toEqual({
+      ensured: true,
+      cached: true,
+      afterEnsure: 1,
+      recovered: true,
+      throttled: false,
+      total: 2,
+    });
+  });
+
   it("classifies only authorization failures", async () => {
     const result = await testWeb(async () => {
       const { ApiError } = await import("~/vendor/firkin/index.js");

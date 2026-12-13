@@ -1,20 +1,16 @@
-import {
-  ApiError,
-  CMD,
-  Signer,
-  WebCryptoSigner,
-  delegate,
-  inlineInvocation,
-} from "@tokono.ma/firkin";
+import { ApiError, delegate, Signer, WebCryptoSigner } from "@tokono.ma/firkin";
 
 import { adoptPasskeyPrfResult, createPasskey } from "~/common/passkey.js";
 import {
   clientForSession,
   deleteSession,
+  publishSessionDelegation,
   readSession,
   saveSession,
 } from "./session.js";
 import { forgetOutputKey, storePasskeyOutputKey } from "./output-key.js";
+
+export { publishSessionDelegation };
 
 /**
  * @import { UcanSigner } from "@tokono.ma/firkin"
@@ -190,47 +186,6 @@ async function createSession(apiBase, did, accountSigner) {
 
   await saveSession(session);
   return session;
-}
-
-/**
- * Publish the session delegation to the server's delegation store so tokens
- * can reference it by CID. Idempotent, so it is safe to run on every restore.
- *
- * Falls back to inline proofs on servers that have no delegation store.
- *
- * @param {Session} session
- */
-export async function publishSessionDelegation(session) {
-  const sessionSigner = WebCryptoSigner.fromPersisted(
-    session.privateKey,
-    session.publicKey,
-  );
-
-  const rb = clientForSession({ ...session, inlineProofs: true });
-
-  try {
-    // Bootstrap token: the delegation is not stored yet, so its proof has to
-    // travel inline for this one call. Publishing is its own capability.
-    const token = await inlineInvocation(sessionSigner, {
-      command: `${CMD.delegationPublish}/${session.proofCid}`,
-      proofs: [{ proof: session.proof, cid: session.proofCid }],
-      expireIn: 60,
-    });
-
-    await rb.publishDelegation(
-      { proof: session.proof, cid: session.proofCid },
-      { token },
-    );
-    session.inlineProofs = false;
-  } catch (err) {
-    console.warn(
-      "Could not publish the Firkin session delegation; falling back to inline proofs:",
-      err,
-    );
-    session.inlineProofs = true;
-  }
-
-  await saveSession(session);
 }
 
 /**

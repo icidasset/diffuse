@@ -6,8 +6,10 @@ import { BroadcastedOutputElement } from "../../../../common.js";
 import { defineElement } from "~/common/element.js";
 import { RpcChannel } from "~/common/worker/rpc-channel.js";
 import {
+  ensureSessionDelegation,
   getSessionClient,
   isUnauthorized,
+  republishSessionDelegation,
   sessionScope,
 } from "~/common/firkin/session.js";
 import { writeIfNewer } from "~/common/firkin/storage.js";
@@ -342,6 +344,9 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   /** @type {Promise<void> | undefined} */
   #refreshing;
 
+  /** @type {Promise<void> | undefined} */
+  #recovering;
+
   #refreshAgain = false;
 
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -617,6 +622,12 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         return;
       }
 
+      // A delegated session references its proof by CID, so the instance
+      // has to still hold it. Publishing is idempotent and needs only the
+      // session key, which lets an instance whose delegation store was
+      // re-created accept this session again without a passkey prompt.
+      await ensureSessionDelegation(client.session);
+
       if (this.#accountKey !== sessionScope(client.session)) {
         await this.#loadAccount();
       }
@@ -650,6 +661,12 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
    * a transient network or server error must not mark the output as
    * unavailable.
    *
+   * A by-CID session also fails when the instance no longer has its delegation
+   * store (a restart, or a deployment whose storage was re-created), even
+   * though the session key itself is valid. Try re-publishing the delegation
+   * before declaring the output disconnected; a genuinely revoked or expired
+   * session fails the retry and disconnects as before.
+   *
    * @param {unknown} err
    * @param {string} message
    */
@@ -658,9 +675,42 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
     if (!isUnauthorized(err)) return;
 
-    this.#invalidateListings();
-    this.#connected.value = false;
-    this.#closeChannel();
+    void this.#recoverSession();
+  }
+
+  #recoverSession() {
+    this.#recovering ??= (async () => {
+      const client = await getSessionClient({ cache: blockCache });
+      if (!client) return false;
+      if (client.session.expiresAt <= Date.now()) return false;
+
+      return await republishSessionDelegation(client.session).catch(() =>
+        false
+      );
+    })()
+      .then(async (recovered) => {
+        if (recovered) {
+          // The rejected reads and writes were not applied; retry them once
+          // the proof is accepted again. Pending patches are pushed by
+          // `#pushUnpushed`, and a failed read is repeated by `#pull`.
+          this.#invalidateListings();
+          this.#connected.value = true;
+
+          await this.#pulling?.catch(() => {});
+          void this.#pushUnpushed();
+          void this.#pull();
+          return;
+        }
+
+        this.#invalidateListings();
+        this.#connected.value = false;
+        this.#closeChannel();
+      })
+      .finally(() => {
+        this.#recovering = undefined;
+      });
+
+    return this.#recovering;
   }
 
   // HINTS
