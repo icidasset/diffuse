@@ -15,7 +15,10 @@ const NAVIGATE = { waitUntil: "load" };
  * Enough for the file manager's connect consult and the input's recursive
  * PROPFIND listing.
  */
-function startFakeWebdav(initialFiles = ["first.mp3", "second.flac"]) {
+function startFakeWebdav(
+  initialFiles = ["first.mp3", "second.flac"],
+  { deleteDelay = 0 } = {},
+) {
   /** @type {Set<string>} */
   const files = new Set(initialFiles);
   const dir = "/music";
@@ -40,35 +43,40 @@ function startFakeWebdav(initialFiles = ["first.mp3", "second.flac"]) {
       <d:multistatus xmlns:d="DAV:">${responses}</d:multistatus>`;
   };
 
-  const http = Deno.serve({ port: 0, hostname: "127.0.0.1" }, (req) => {
-    const url = new URL(req.url);
+  const http = Deno.serve(
+    { port: 0, hostname: "127.0.0.1" },
+    async (req) => {
+      const url = new URL(req.url);
 
-    if (req.method === "OPTIONS") {
-      return cors(new Response(null, { status: 204 }));
-    }
+      if (req.method === "OPTIONS") {
+        return cors(new Response(null, { status: 204 }));
+      }
 
-    if (req.method === "PROPFIND") {
-      propfinds++;
-      return cors(
-        new Response(multistatus(), {
-          status: 207,
-          headers: { "Content-Type": "application/xml" },
-        }),
-      );
-    }
+      if (req.method === "PROPFIND") {
+        propfinds++;
+        return cors(
+          new Response(multistatus(), {
+            status: 207,
+            headers: { "Content-Type": "application/xml" },
+          }),
+        );
+      }
 
-    if (req.method === "PUT") {
-      files.add(decodeURIComponent(url.pathname.split("/").pop() ?? ""));
-      return cors(new Response(null, { status: 201 }));
-    }
+      if (req.method === "PUT") {
+        files.add(decodeURIComponent(url.pathname.split("/").pop() ?? ""));
+        return cors(new Response(null, { status: 201 }));
+      }
 
-    if (req.method === "DELETE") {
-      files.delete(decodeURIComponent(url.pathname.split("/").pop() ?? ""));
-      return cors(new Response(null, { status: 204 }));
-    }
+      if (req.method === "DELETE") {
+        // Slow deletes let tests observe the optimistic row removal.
+        if (deleteDelay > 0) await settle(deleteDelay);
+        files.delete(decodeURIComponent(url.pathname.split("/").pop() ?? ""));
+        return cors(new Response(null, { status: 204 }));
+      }
 
-    return cors(new Response(null, { status: 404 }));
-  });
+      return cors(new Response(null, { status: 404 }));
+    },
+  );
 
   const port = /** @type {Deno.NetAddr} */ (http.addr).port;
 
@@ -179,6 +187,11 @@ function selectExistingSource() {
 async function deleteRemote(name) {
   window.confirm = () => true;
 
+  const dialog = document.querySelector("#remote-dialog");
+  if (dialog && !dialog.open) {
+    document.querySelector("#remote-show-all")?.click();
+  }
+
   const item = [...document.querySelectorAll("#remote-list .file-item")]
     .find((element) =>
       element.querySelector(".file-item__name")?.textContent === name
@@ -196,8 +209,13 @@ async function deleteRemote(name) {
   button.click();
 }
 
-/** The names currently shown in the remote tracks list. */
+/** The names currently shown in the remote tracks dialog. */
 function remoteNames() {
+  const dialog = document.querySelector("#remote-dialog");
+  if (dialog && !dialog.open) {
+    document.querySelector("#remote-show-all")?.click();
+  }
+
   return [...document.querySelectorAll("#remote-list .file-item__name")]
     .map((name) => name.textContent ?? "");
 }
@@ -420,9 +438,13 @@ describe("facets/data/file-manager", () => {
 
       await page.evaluate(deleteRemote, { args: ["a1.mp3"] });
 
+      // The row disappears immediately, but the source is re-listed in the
+      // background; wait for that before inspecting the request counts.
       const afterDelete = await until(async () => {
         const names = await page.evaluate(remoteNames);
-        return names.includes("a1.mp3") ? undefined : names;
+        return a.propfinds > propfindsA && !names.includes("a1.mp3")
+          ? names
+          : undefined;
       });
 
       expect(afterDelete.sort()).toEqual(["a2.mp3", "b1.mp3"]);
@@ -435,6 +457,206 @@ describe("facets/data/file-manager", () => {
       await page.close();
       await a.http.shutdown();
       await b.http.shutdown();
+    }
+  });
+
+  it("summarises the remote group and removes a track immediately", async () => {
+    const server = startFakeWebdav(["first.mp3", "second.flac"], {
+      deleteDelay: 1500,
+    });
+
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      await page.evaluate(openWebdavDialog, { args: ["new"] });
+      await page.evaluate(connectWebdav, {
+        args: [{ host: `127.0.0.1:${server.port}`, dir: server.dir }],
+      });
+
+      const summary = await until(async () => {
+        const value = await page.evaluate(() => ({
+          localHidden: document.querySelector("#local-section")?.hidden,
+          remoteHidden: document.querySelector("#remote-section")?.hidden,
+          remoteSummary:
+            document.querySelector("#remote-summary")?.textContent ?? "",
+          dialogOpen: document.querySelector("#remote-dialog")?.open === true,
+        }));
+        return value.remoteSummary.includes("2 tracks") ? value : undefined;
+      });
+
+      expect(summary.localHidden).toBe(true);
+      expect(summary.remoteHidden).toBe(false);
+      expect(summary.remoteSummary).toContain("2 tracks synced with WebDAV");
+      // The individual tracks stay tucked away until asked for.
+      expect(summary.dialogOpen).toBe(false);
+
+      const listed = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.length === 2 ? names : undefined;
+      });
+      expect(listed.sort()).toEqual(["first.mp3", "second.flac"]);
+
+      // Deleting hides the row straight away, even though the cloud request
+      // takes 1.5s to complete.
+      const remaining = await page.evaluate(() => {
+        window.confirm = () => true;
+
+        const item = [...document.querySelectorAll("#remote-list .file-item")]
+          .find((element) =>
+            element.querySelector(".file-item__name")?.textContent ===
+              "first.mp3"
+          );
+        if (!item) throw new Error("No remote item named first.mp3");
+
+        const menu = item.querySelector("[popover]");
+        menu.showPopover?.();
+        const button = [...menu.querySelectorAll("button")].find((candidate) =>
+          candidate.textContent.includes("Delete")
+        );
+        button.click();
+
+        return [...document.querySelectorAll("#remote-list .file-item__name")]
+          .map((name) => name.textContent ?? "");
+      });
+
+      expect(remaining).not.toContain("first.mp3");
+      expect(remaining).toContain("second.flac");
+
+      // The delete still reaches the server eventually.
+      await until(() => !server.files.has("first.mp3"));
+      const afterDelete = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.length === 1 ? names : undefined;
+      });
+      expect(afterDelete).toEqual(["second.flac"]);
+    } finally {
+      await page.close();
+      await server.http.shutdown();
+    }
+  });
+
+  it("filters the tracks in the remote list", async () => {
+    const server = startFakeWebdav(["alpha.mp3", "beta.mp3", "gamma.flac"]);
+
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      await page.evaluate(openWebdavDialog, { args: ["new"] });
+      await page.evaluate(connectWebdav, {
+        args: [{ host: `127.0.0.1:${server.port}`, dir: server.dir }],
+      });
+
+      const all = await until(async () => {
+        const names = await page.evaluate(remoteNames);
+        return names.length === 3 ? names : undefined;
+      });
+      expect(all.sort()).toEqual(["alpha.mp3", "beta.mp3", "gamma.flac"]);
+
+      const filtered = await page.evaluate(() => {
+        const input = document.querySelector("#remote-filter");
+        input.value = "bet";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+
+        return {
+          names: [...document.querySelectorAll("#remote-list .file-item__name")]
+            .map((name) => name.textContent ?? ""),
+          clearHidden:
+            document.querySelector("#remote-filter-clear")?.hidden ?? true,
+          summary: document.querySelector("#remote-summary")?.textContent ?? "",
+        };
+      });
+
+      expect(filtered.names).toEqual(["beta.mp3"]);
+      expect(filtered.clearHidden).toBe(false);
+      // The summary still reports the group total, not the filtered count.
+      expect(filtered.summary).toContain("3 tracks");
+
+      const noMatch = await page.evaluate(() => {
+        const input = document.querySelector("#remote-filter");
+        input.value = "nothing";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+
+        return {
+          names: [...document.querySelectorAll("#remote-list .file-item__name")]
+            .map((name) => name.textContent ?? ""),
+          emptyHidden: document.querySelector("#remote-empty")?.hidden,
+          emptyText: document.querySelector("#remote-empty")?.textContent ?? "",
+        };
+      });
+
+      expect(noMatch.names).toEqual([]);
+      expect(noMatch.emptyHidden).toBe(false);
+      expect(noMatch.emptyText).toContain("No tracks match");
+
+      const cleared = await page.evaluate(() => {
+        document.querySelector("#remote-filter-clear")?.click();
+        return [...document.querySelectorAll("#remote-list .file-item__name")]
+          .map((name) => name.textContent ?? "");
+      });
+      expect(cleared.sort()).toEqual(["alpha.mp3", "beta.mp3", "gamma.flac"]);
+    } finally {
+      await page.close();
+      await server.http.shutdown();
+    }
+  });
+
+  it("caches audio files picked from a folder", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      expect(
+        await page.evaluate(() =>
+          Boolean(document.querySelector("#local-folder-btn")) &&
+          document.querySelector("#local-folder-input")?.hasAttribute(
+            "webkitdirectory",
+          ) === true
+        ),
+      ).toBe(true);
+
+      await page.evaluate(() => {
+        const input = document.querySelector("#local-folder-input");
+        if (!input) throw new Error("No folder input");
+
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([new Uint8Array([1, 2, 3])], "song.mp3", {
+            type: "audio/mpeg",
+          }),
+        );
+        transfer.items.add(
+          new File([new Uint8Array([4, 5, 6])], "notes.txt", {
+            type: "text/plain",
+          }),
+        );
+
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      const summary = await until(async () => {
+        const value = await page.evaluate(() => ({
+          localHidden: document.querySelector("#local-section")?.hidden,
+          summary: document.querySelector("#local-summary")?.textContent ?? "",
+          names: [...document.querySelectorAll("#local-list .file-item__name")]
+            .map((name) => name.textContent ?? ""),
+        }));
+        return value.summary.includes("1 track") ? value : undefined;
+      });
+
+      expect(summary.localHidden).toBe(false);
+      expect(summary.summary).toContain("1 track cached on this device");
+      expect(summary.names).toEqual(["song"]);
+    } finally {
+      await page.close();
     }
   });
 

@@ -1,16 +1,65 @@
 @import "../../../styles/diffuse/facet.css";
 
-.file-section {
-  margin-top: var(--space-md);
+.file-group {
+  align-items: center;
+  background: var(--form-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
 }
 
-.file-section__title {
-  color: oklch(from var(--text-color) l c h / 0.55);
-  font-size: var(--fs-xs);
+.file-group__icon {
+  color: oklch(from var(--text-color) l c h / 0.45);
+  font-size: var(--fs-md);
+}
+
+.file-group__info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.file-group__title {
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: var(--tracking-wider);
-  margin: 0 0 var(--space-xs);
-  text-transform: uppercase;
+  margin: 0;
+}
+
+.file-group__summary {
+  color: oklch(from var(--text-color) l c h / 0.5);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-filter {
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+}
+
+.file-filter > i {
+  color: oklch(from var(--text-color) l c h / 0.45);
+  flex-shrink: 0;
+}
+
+.file-filter input {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-filter input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .file-list {
@@ -28,6 +77,7 @@
   font-size: var(--fs-sm);
   gap: var(--space-xs);
   margin-left: 0;
+  padding: var(--space-3xs) 0;
 }
 
 .file-item__info {
@@ -80,6 +130,10 @@
 .upload-indicator {
   color: var(--text-color);
   font-size: var(--fs-sm);
+}
+
+#local-folder-btn {
+  color: oklch(from var(--text-color) l c h / 0.625);
 }
 
 #connect-source-fields {

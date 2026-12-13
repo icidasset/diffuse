@@ -104,6 +104,11 @@ const uploadState = signal(
 /** The scheme currently being synced with (e.g. "dropbox"), or null. */
 const syncScheme = signal(/** @type {string | null} */ (null));
 
+/** Track URIs whose deletion is in flight. They are filtered out of the lists
+ * immediately, so deleting doesn't wait for the (possibly slow) cloud
+ * round-trip. */
+const pendingRemovals = signal(/** @type {Set<string>} */ (new Set()));
+
 ////////////////////////////////////////////
 // UI
 ////////////////////////////////////////////
@@ -114,19 +119,88 @@ const syncScheme = signal(/** @type {string | null} */ (null));
 
 /**
  * Renders the File Manager layout (left: logo, title, description; right: the
- * supplied content, an error callout, and reactive lists of items) and returns
- * helpers to update it.
+ * supplied content, an error callout, and a summary card per group of tracks)
+ * and returns helpers to update it.
+ *
+ * Tracks are not listed inline. Each card summarises its group (local or
+ * remote) and opens a dialog with the full list, where tracks can be deleted
+ * individually.
  *
  * @param {Object} config
  * @param {string} config.title
  * @param {TemplateResult | string} config.description
  * @param {TemplateResult} [config.leftContent]
  * @param {TemplateResult} config.rightContent
- * @returns {{ setLocalItems: (items: FileItem[]) => void, setRemoteItems: (items: FileItem[]) => void, setError: (message: string | TemplateResult | null) => void }}
+ * @returns {{ setLocalItems: (items: FileItem[]) => void, setRemoteItems: (items: FileItem[], detail?: string) => void, setError: (message: string | TemplateResult | null) => void }}
  */
 function setup({ title, description, leftContent, rightContent }) {
   const main = document.querySelector("main");
   if (!main) throw new Error("No <main> element");
+
+  /**
+   * A summary card for a group of tracks, plus a dialog with its full list.
+   *
+   * @param {"local" | "remote"} group
+   * @param {string} label
+   * @param {string} icon
+   * @returns {TemplateResult}
+   */
+  const groupMarkup = (group, label, icon) =>
+    html`
+      <div id="${group}-section" class="file-group" hidden>
+        <i class="file-group__icon ${icon}"></i>
+        <div class="file-group__info">
+          <h2 class="file-group__title">${label}</h2>
+          <span id="${group}-summary" class="file-group__summary"></span>
+        </div>
+        <button id="${group}-show-all" class="button--small" type="button">
+          Show all
+        </button>
+      </div>
+
+      <dialog id="${group}-dialog" aria-labelledby="${group}-dialog-title">
+        <div class="dialog-header">
+          <strong id="${group}-dialog-title">${label}</strong>
+          <button
+            id="${group}-dialog-close"
+            class="button--plain button--icon"
+            type="button"
+            aria-label="Close"
+          >
+            <i class="ph-fill ph-x"></i>
+          </button>
+        </div>
+        <div class="file-filter">
+          <i class="ph-bold ph-magnifying-glass" aria-hidden="true"></i>
+          <input
+            id="${group}-filter"
+            type="search"
+            placeholder="Filter tracks"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Filter ${label.toLowerCase()}"
+          />
+          <button
+            id="${group}-filter-clear"
+            class="button--plain button--icon"
+            type="button"
+            aria-label="Clear filter"
+            hidden
+          >
+            <i class="ph-bold ph-x"></i>
+          </button>
+        </div>
+        <div class="dialog-body">
+          <ul id="${group}-list" class="file-list"></ul>
+          <p id="${group}-empty" class="caption" hidden>
+            No tracks in this group.
+          </p>
+        </div>
+        <div class="dialog-footer">
+          <button id="${group}-dialog-done" type="button">Done</button>
+        </div>
+      </dialog>
+    `;
 
   litRender(
     html`
@@ -149,29 +223,46 @@ function setup({ title, description, leftContent, rightContent }) {
       <div class="facet__right">
         ${rightContent}
         <div id="file-card-error" class="callout callout--danger" hidden></div>
-        <div id="local-section" class="file-section" hidden>
-          <h2 class="file-section__title">Local tracks</h2>
-          <ul id="local-list" class="file-list"></ul>
-        </div>
-        <div id="remote-section" class="file-section" hidden>
-          <h2 class="file-section__title">Remote tracks</h2>
-          <ul id="remote-list" class="file-list"></ul>
-        </div>
+        ${groupMarkup("local", "Local tracks", "ph-fill ph-folder-open")}
+        ${groupMarkup("remote", "Remote tracks", "ph-fill ph-file-cloud")}
       </div>
     `,
     main,
   );
 
+  /**
+   * @param {"local" | "remote"} group
+   */
+  const groupUi = (group) => {
+    /** @param {string} suffix @returns {HTMLElement} */
+    const el = (suffix) =>
+      /** @type {HTMLElement} */ (main.querySelector(`#${group}-${suffix}`));
+
+    return {
+      section: el("section"),
+      summary: el("summary"),
+      showAll: /** @type {HTMLButtonElement} */ (el("show-all")),
+      dialog: /** @type {HTMLDialogElement} */ (el("dialog")),
+      dialogTitle: el("dialog-title"),
+      list: el("list"),
+      empty: el("empty"),
+      filterInput: /** @type {HTMLInputElement} */ (el("filter")),
+      filterClear: el("filter-clear"),
+      filter: "",
+    };
+  };
+
+  const localUi = groupUi("local");
+  const remoteUi = groupUi("remote");
   const cardErrorEl =
     /** @type {HTMLElement} */ (main.querySelector("#file-card-error"));
-  const localSection =
-    /** @type {HTMLElement} */ (main.querySelector("#local-section"));
-  const remoteSection =
-    /** @type {HTMLElement} */ (main.querySelector("#remote-section"));
-  const localList =
-    /** @type {HTMLElement} */ (main.querySelector("#local-list"));
-  const remoteList =
-    /** @type {HTMLElement} */ (main.querySelector("#remote-list"));
+
+  /** @type {FileItem[]} */
+  let localItems = [];
+  /** @type {FileItem[]} */
+  let remoteItems = [];
+  /** Label of the remote storage provider (e.g. "Dropbox"). */
+  let remoteDetail = "";
 
   /**
    * @param {string | TemplateResult | null} message
@@ -181,16 +272,92 @@ function setup({ title, description, leftContent, rightContent }) {
     litRender(message ?? nothing, cardErrorEl);
   };
 
-  /** @param {FileItem[]} items */
-  const setLocalItems = (items) => {
-    localSection.hidden = items.length === 0;
-    renderFileList(localList, items, "local");
+  /**
+   * @param {"local" | "remote"} group
+   */
+  const renderGroup = (group) => {
+    const ui = group === "local" ? localUi : remoteUi;
+    const items = group === "local" ? localItems : remoteItems;
+    const count = items.length;
+    const noun = count === 1 ? "track" : "tracks";
+    const query = ui.filter.trim().toLowerCase();
+    const visibleItems = query
+      ? items.filter(({ name, subtitle }) =>
+        name.toLowerCase().includes(query) ||
+        (subtitle ? subtitle.toLowerCase().includes(query) : false)
+      )
+      : items;
+
+    ui.section.hidden = count === 0;
+    ui.summary.textContent = group === "local"
+      ? `${count} ${noun} cached on this device`
+      : remoteDetail
+      ? `${count} ${noun} synced with ${remoteDetail}`
+      : `${count} ${noun}`;
+    ui.filterClear.hidden = ui.filter.length === 0;
+    ui.empty.hidden = visibleItems.length > 0;
+    ui.empty.textContent = count === 0
+      ? "No tracks in this group."
+      : `No tracks match “${ui.filter.trim()}”.`;
+    renderFileList(ui.list, visibleItems, group);
   };
 
+  /**
+   * @param {"local" | "remote"} group
+   */
+  const wireGroup = (group) => {
+    const ui = group === "local" ? localUi : remoteUi;
+
+    ui.showAll.addEventListener("click", () => {
+      // Start from the full list every time the dialog opens, so a previously
+      // typed filter can't hide tracks unexpectedly.
+      ui.filter = "";
+      ui.filterInput.value = "";
+      renderGroup(group);
+      ui.dialog.showModal();
+      ui.filterInput.focus();
+    });
+
+    ui.filterInput.addEventListener("input", () => {
+      ui.filter = ui.filterInput.value;
+      renderGroup(group);
+    });
+
+    ui.filterClear.addEventListener("click", () => {
+      ui.filter = "";
+      ui.filterInput.value = "";
+      renderGroup(group);
+      ui.filterInput.focus();
+    });
+
+    for (
+      const selector of [`#${group}-dialog-close`, `#${group}-dialog-done`]
+    ) {
+      /** @type {HTMLElement | null} */ (main.querySelector(selector))
+        ?.addEventListener("click", () => ui.dialog.close());
+    }
+  };
+
+  wireGroup("local");
+  wireGroup("remote");
+
   /** @param {FileItem[]} items */
-  const setRemoteItems = (items) => {
-    remoteSection.hidden = items.length === 0;
-    renderFileList(remoteList, items, "remote");
+  const setLocalItems = (items) => {
+    localItems = items;
+    renderGroup("local");
+  };
+
+  /**
+   * @param {FileItem[]} items
+   * @param {string} [detail] - The remote storage provider's label.
+   */
+  const setRemoteItems = (items, detail = "") => {
+    remoteItems = items;
+    remoteDetail = detail;
+    remoteUi.dialogTitle.textContent = detail
+      ? `Remote tracks (${detail})`
+      : "Remote tracks";
+    renderGroup("remote");
   };
 
   return { setLocalItems, setRemoteItems, setError };
@@ -316,8 +483,18 @@ const { setLocalItems, setRemoteItems, setError } = setup({
       <input id="local-dropzone-input" type="file" accept="audio/*" multiple
         hidden />
       <i class="ph-bold ph-upload-simple"></i>
-      <span>Drop or click to select files</span>
+      <span>Drop files or folders, or click to select files</span>
     </label>
+    <div id="local-folder-row" class="button-row"
+      style="margin-top: var(--space-2xs)">
+      <button id="local-folder-btn" class="button--outlined button--small"
+        type="button">
+        <i class="ph-bold ph-folder-open"></i>
+        Select a folder
+      </button>
+      <input id="local-folder-input" type="file" webkitdirectory multiple
+        hidden />
+    </div>
   `,
 });
 
@@ -362,9 +539,41 @@ const processLabel = /** @type {HTMLElement | null} */ (
 
 dropzoneInput?.addEventListener("change", async () => {
   const files = Array.from(dropzoneInput.files ?? []).filter((f) =>
-    f.type.startsWith("audio/")
+    isAudioFile(f.name)
   );
   dropzoneInput.value = "";
+  if (files.length === 0) return;
+  await cacheFiles(files);
+});
+
+const dropzoneFolderInput =
+  /** @type {HTMLInputElement | null} */ (document.querySelector(
+    "#local-folder-input",
+  ));
+const dropzoneFolderBtn = /** @type {HTMLButtonElement | null} */ (
+  document.querySelector("#local-folder-btn")
+);
+const dropzoneFolderRow =
+  /** @type {HTMLElement | null} */ (document.querySelector(
+    "#local-folder-row",
+  ));
+
+// Folder selection uses the non-standard `webkitdirectory` attribute, which
+// every current browser supports. Dragging folders onto the dropzone works
+// regardless, so hide the button where it isn't available.
+if (dropzoneFolderRow && !("webkitdirectory" in document.createElement("input"))) {
+  dropzoneFolderRow.hidden = true;
+}
+
+dropzoneFolderBtn?.addEventListener("click", () => {
+  dropzoneFolderInput?.click();
+});
+
+dropzoneFolderInput?.addEventListener("change", async () => {
+  const files = Array.from(dropzoneFolderInput.files ?? []).filter((f) =>
+    isAudioFile(f.name)
+  );
+  dropzoneFolderInput.value = "";
   if (files.length === 0) return;
   await cacheFiles(files);
 });
@@ -912,6 +1121,8 @@ await (async () => {
 effect(() => {
   // Re-fire when ephemeralNames/cidNames are updated (plain Maps, not signals).
   namesVersion.get();
+  // Also re-fire when a deletion starts/ends, so removed rows disappear at once.
+  const pending = pendingRemovals.get();
   const tracksCol = outputOrchestrator.tracks.collection();
   const tracks = tracksCol.state === "loaded" ? tracksCol.data : [];
 
@@ -919,7 +1130,9 @@ effect(() => {
   // uploaded to the cloud). The label is the original filename without its
   // extension (e.g. "Artist - Title"); the CID is shown as a subtitle.
   const localEntries = tracks
-    .filter((t) => t.uri.startsWith("ephemeral+cache://"))
+    .filter((t) =>
+      t.uri.startsWith("ephemeral+cache://") && !pending.has(t.uri)
+    )
     .map((t) => {
       const cid = cidFromUri(t.uri);
       const original = ephemeralNames.get(t.uri) ?? cidNames.get(cid);
@@ -951,7 +1164,8 @@ effect(() => {
       .filter(
         (t) =>
           t.uri.startsWith(scheme + "://") &&
-          t.kind !== "placeholder",
+          t.kind !== "placeholder" &&
+          !pending.has(t.uri),
       )
       .map((t) => {
         const cid = cidFromUri(t.uri);
@@ -980,6 +1194,7 @@ effect(() => {
       subtitle: cid,
       onRemove: () => removeRemoteEntry(uri, label),
     })),
+    scheme ? SCHEME_LABELS[scheme] ?? scheme : "",
   );
 });
 
@@ -1012,9 +1227,7 @@ effect(() => {
     uploadBtn.hidden = true;
     uploadMenu.hidePopover?.();
     stopSyncBtn.hidden = false;
-    stopSyncLabel.textContent = `Stop syncing (${
-      SCHEME_LABELS[syncing] ?? syncing
-    })`;
+    stopSyncLabel.textContent = "Stop syncing";
     return;
   }
 
@@ -1283,12 +1496,39 @@ async function refreshSource(sourceUri) {
 }
 
 /**
+ * Hides a track's row immediately while its deletion is in flight.
+ *
+ * @param {string} uri
+ */
+function markPendingRemoval(uri) {
+  const next = new Set(pendingRemovals.value);
+  next.add(uri);
+  pendingRemovals.value = next;
+}
+
+/**
+ * Stops hiding a track's row (its deletion failed, or the track data already
+ * reflects the removal).
+ *
+ * @param {string} uri
+ */
+function clearPendingRemoval(uri) {
+  if (!pendingRemovals.value.has(uri)) return;
+  const next = new Set(pendingRemovals.value);
+  next.delete(uri);
+  pendingRemovals.value = next;
+}
+
+/**
  * @param {string} uri
  * @param {string} name
  */
 async function removeLocalEntry(uri, name) {
   if (!confirm(`Are you sure you want to remove "${name}"?`)) return;
   setError(null);
+  // Remove the row right away instead of waiting for the cache/detach round-trip.
+  markPendingRemoval(uri);
+
   try {
     const tracks = await Output.data(outputOrchestrator.tracks);
     const detachedTracks = await inputConfigurator.detach({
@@ -1305,7 +1545,10 @@ async function removeLocalEntry(uri, name) {
       }
       namesVersion.value++;
     }
+
+    clearPendingRemoval(uri);
   } catch (err) {
+    clearPendingRemoval(uri);
     setError(err instanceof Error ? err.message : "Failed to remove entry");
   }
 }
@@ -1324,9 +1567,18 @@ async function removeLocalEntry(uri, name) {
 async function removeRemoteEntry(uri, name) {
   if (!confirm(`Are you sure you want to remove "${name}"?`)) return;
   setError(null);
+  // Remove the row right away. Cloud deletes can take a while, and a stale row
+  // after confirming the delete reads as if the action did nothing.
+  markPendingRemoval(uri);
+
+  // Whether the file is gone from the cloud. Once it is, the row must stay
+  // hidden even if a follow-up re-listing fails.
+  let cloudDeleted = false;
+
   try {
     // Delete the file from the cloud first.
     await uploadConfigurator.delete(uri);
+    cloudDeleted = true;
 
     // Drop the stored label for this CID; the file is gone.
     const cid = cidFromUri(uri);
@@ -1358,11 +1610,14 @@ async function removeRemoteEntry(uri, name) {
     // not make unrelated sources hit the network.
     const listed = await listSource(uri, tracks);
     await outputOrchestrator.tracks.save(listed);
+
+    clearPendingRemoval(uri);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to remove entry";
     if (msg.includes("expired")) {
       // Token expired — store the file path so the delete can be retried
-      // after reconnection, then trigger OAuth.
+      // after reconnection, then trigger OAuth. The row stays hidden: the
+      // delete has been accepted and will be retried.
       try {
         const path = new URL(uri).pathname;
         await IDB.set(PENDING_DELETE_KEY, path);
@@ -1373,6 +1628,8 @@ async function removeRemoteEntry(uri, name) {
       reconnectSync();
       return;
     }
+    // Restore the row only when the cloud still has the file.
+    if (!cloudDeleted) clearPendingRemoval(uri);
     setError(msg);
   }
 }
