@@ -15,6 +15,7 @@
 - Record Sync now persists freshly listed tracks, and File Manager source processing is scoped to the affected source.
 - Fixed duplicate scrobbles from retry storms, Albums.app queue clicks, missing artwork caching, and Teal.fm scrobbles leaking private track URIs.
 - The refiner no longer persists ephemeral tracks and restores cached tracks correctly.
+- AT Protocol components no longer sign out on a transient token refresh failure, and scrobblers no longer spend rotating refresh tokens on every page load.
 - Added an upgrade dialog that shows the changelog and highlights breaking changes before upgrading.
 
 

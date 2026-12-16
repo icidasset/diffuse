@@ -1,5 +1,6 @@
 import { configureOAuth } from "@atcute/oauth-browser-client";
 import { withOAuthContext } from "~/oauth/lock.js";
+import { isInvalidTokenResponse } from "~/oauth/response.js";
 
 import metadata from "~/components/output/raw/atproto-passkey/oauth-client-metadata.json" with {
   type: "json",
@@ -110,6 +111,48 @@ function configure() {
  */
 export function withOAuth(fn) {
   return withOAuthContext(OWNER, configure, fn);
+}
+
+/**
+ * Wrap an agent's `handle()` so every request runs under the shared OAuth
+ * lock, and a rejected access token is explicitly recovered.
+ *
+ * `OAuthUserAgent.handle()` swallows a failed token refresh and returns the
+ * original 401, which is indistinguishable from a dead session. Retrying the
+ * refresh here lets a transient failure propagate as its own error (leaving
+ * the stored session intact); only a definitive session failure clears it
+ * and throws `TokenRefreshError`.
+ *
+ * @param {OAuthUserAgent} agent
+ * @returns {OAuthUserAgent}
+ */
+export function withAuthorizedAgent(agent) {
+  const originalHandle = agent.handle.bind(agent);
+
+  agent.handle = async (pathname, init) => {
+    return await withOAuthContext(OWNER, configure, async () => {
+      const rejected = agent.session.token.access;
+      const response = await originalHandle(pathname, init);
+
+      if (!isInvalidTokenResponse(response)) return response;
+
+      // `handle()` already tried to refresh and swallowed the error. Retry
+      // explicitly so transient failures propagate instead of looking like a
+      // revoked session.
+      try {
+        await agent.getSession({ staleAccessToken: rejected });
+      } catch (err) {
+        if (err instanceof TokenRefreshError) {
+          clearStoredSessionUnlocked();
+        }
+        throw err;
+      }
+
+      return await originalHandle(pathname, init);
+    });
+  };
+
+  return agent;
 }
 
 /**

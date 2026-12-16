@@ -166,6 +166,205 @@ describe("components/supplement/teal.fm", () => {
     expect(result.reauth).toBe(null);
   });
 
+  // Session refresh
+
+  it("restores an expired session without spending the refresh token", async () => {
+    const result = await testWeb(async () => {
+      const pair = await crypto.subtle.generateKey(
+        { name: "ECDSA", namedCurve: "P-256" },
+        true,
+        ["sign", "verify"],
+      );
+      const dpopKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
+      dpopKey.alg = "ES256";
+
+      const did = "did:plc:example";
+      localStorage.setItem("diffuse/supplement/teal.fm/atproto/did", did);
+      localStorage.setItem(
+        "diffuse/supplement/teal.fm/atcute/oauth:sessions:" + did,
+        JSON.stringify({
+          value: {
+            dpopKey,
+            info: {
+              sub: did,
+              aud: "https://pds.example",
+              server: {
+                issuer: "https://auth.example",
+                token_endpoint: "https://auth.example/token",
+              },
+            },
+            token: {
+              scope: "atproto repo:fm.teal.feed.play repo:fm.teal.actor.status",
+              type: "DPoP",
+              access: "access-1",
+              refresh: "refresh-1",
+              expires_at: Date.now() - 1_000,
+            },
+          },
+          expiresAt: null,
+          revision: 1,
+        }),
+      );
+
+      const originalFetch = globalThis.fetch;
+      let tokenRequests = 0;
+      globalThis.fetch = ((input, init) => {
+        const url = typeof input === "string"
+          ? input
+          : input instanceof URL
+          ? input.href
+          : input.url;
+        if (url.startsWith("https://auth.example/")) tokenRequests++;
+        return originalFetch(input, init);
+      }) as typeof globalThis.fetch;
+
+      try {
+        const mod = await import("~/components/supplement/teal.fm/element.js");
+        const el = new mod.CLASS();
+        document.body.append(el);
+
+        for (let i = 0; i < 100 && !el.isAuthenticated(); i++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+
+        return { authenticated: el.isAuthenticated(), tokenRequests };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    expect(result.authenticated).toBe(true);
+    expect(result.tokenRequests).toBe(0);
+  });
+
+  it("keeps the stored session when the token refresh fails transiently", async () => {
+    const result = await testWeb(async () => {
+      const pair = await crypto.subtle.generateKey(
+        { name: "ECDSA", namedCurve: "P-256" },
+        true,
+        ["sign", "verify"],
+      );
+      const dpopKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
+      dpopKey.alg = "ES256";
+
+      const did = "did:plc:example";
+      const sessionKey = "diffuse/supplement/teal.fm/atcute/oauth:sessions:" +
+        did;
+      localStorage.setItem("diffuse/supplement/teal.fm/atproto/did", did);
+      localStorage.setItem(
+        sessionKey,
+        JSON.stringify({
+          value: {
+            dpopKey,
+            info: {
+              sub: did,
+              aud: "https://pds.example",
+              server: {
+                issuer: "https://auth.example",
+                token_endpoint: "https://auth.example/token",
+              },
+            },
+            token: {
+              scope: "atproto repo:fm.teal.feed.play repo:fm.teal.actor.status",
+              type: "DPoP",
+              access: "access-1",
+              refresh: "refresh-1",
+              expires_at: Date.now() + 60 * 60 * 1_000,
+            },
+          },
+          expiresAt: null,
+          revision: 1,
+        }),
+      );
+
+      const originalFetch = globalThis.fetch;
+      let tokenRequests = 0;
+      globalThis.fetch = ((input, init) => {
+        const url = typeof input === "string"
+          ? input
+          : input instanceof URL
+          ? input.href
+          : input.url;
+
+        if (url.startsWith("https://pds.example/")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ error: "InvalidToken", message: "expired" }),
+              {
+                status: 401,
+                headers: {
+                  "content-type": "application/json",
+                  "www-authenticate": 'DPoP error="invalid_token"',
+                },
+              },
+            ),
+          );
+        }
+
+        if (url.startsWith("https://auth.example/")) {
+          tokenRequests++;
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: "server_error" }), {
+              status: 503,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+
+        return originalFetch(input, init);
+      }) as typeof globalThis.fetch;
+
+      try {
+        const mod = await import("~/components/supplement/teal.fm/element.js");
+        const el = new mod.CLASS();
+        document.body.append(el);
+
+        for (let i = 0; i < 100 && !el.isAuthenticated(); i++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+
+        let threw = false;
+        try {
+          await el.scrobble(
+            {
+              $type: "sh.diffuse.output.track",
+              id: "t1",
+              uri: "https://example.com/track.mp3",
+              tags: { title: "Song", artist: "Artist" },
+              stats: { duration: 180_000 },
+            },
+            Date.now(),
+            { duration: 180_000 },
+          );
+        } catch {
+          threw = true;
+        }
+
+        return {
+          threw,
+          tokenRequests,
+          connected: el.isAuthenticated(),
+          status: el.status(),
+          sessionStored: localStorage.getItem(sessionKey) !== null,
+          didStored:
+            localStorage.getItem("diffuse/supplement/teal.fm/atproto/did") ===
+              did,
+          reauth: localStorage.getItem("diffuse/supplement/teal.fm/reauth"),
+        };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    expect(result.threw).toBe(true);
+    expect(result.tokenRequests).toBe(2);
+    expect(result.connected).toBe(true);
+    expect(result.status).toBe("connected");
+    expect(result.sessionStored).toBe(true);
+    expect(result.didStored).toBe(true);
+    expect(result.reauth).toBe(null);
+  });
+
   // Unauthenticated API calls
 
   it("nowPlaying returns quietly when not authenticated", async () => {

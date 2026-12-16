@@ -18,7 +18,7 @@ import {
   PUBLISH_SCOPE,
   restoreOrFinalize,
   TokenRefreshError,
-  withOAuth,
+  withAuthorizedAgent,
 } from "~/oauth/atproto.js";
 
 import {
@@ -274,16 +274,11 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
    * @param {Session} session
    */
   #setSession(session) {
-    const agent = new OAuthUserAgent(session);
-
-    // All RPC goes through `agent.handle()`. Run it with the atcute library
-    // configured for the shared AT Protocol client under the shared OAuth
-    // lock; otherwise another module (Rocksky) can leave the globals pointing
-    // at its own database/client id and a token refresh here would fail.
-    const originalHandle = agent.handle.bind(agent);
-    agent.handle = /** @type {typeof originalHandle} */ ((pathname, init) => {
-      return withOAuth(() => originalHandle(pathname, init));
-    });
+    // All RPC goes through `agent.handle()`, which runs under the shared OAuth
+    // lock configured for the shared AT Protocol client and recovers rejected
+    // access tokens without treating a transient refresh failure as a dead
+    // session.
+    const agent = withAuthorizedAgent(new OAuthUserAgent(session));
 
     this.#agent = agent;
     this.#rpc = new Client({ handler: agent });

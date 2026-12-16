@@ -19,7 +19,7 @@ import {
   resolveHandle,
   restoreOrFinalize,
   TokenRefreshError,
-  withOAuth,
+  withAuthorizedAgent,
 } from "./oauth.js";
 
 import {
@@ -484,15 +484,10 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    * @param {boolean} [finalized]
    */
   #setSession(session, finalized = false) {
-    const agent = new OAuthUserAgent(session);
-
-    // All RPC goes through `agent.handle()`. Run it with the atcute library
-    // configured for this module under the shared OAuth lock; otherwise another
-    // module can leave the globals pointing at its own database/client id.
-    const originalHandle = agent.handle.bind(agent);
-    agent.handle = /** @type {typeof originalHandle} */ ((pathname, init) => {
-      return withOAuth(() => originalHandle(pathname, init));
-    });
+    // All RPC goes through `agent.handle()`, which runs under the shared OAuth
+    // lock configured for this module and recovers rejected access tokens
+    // without treating a transient refresh failure as a dead session.
+    const agent = withAuthorizedAgent(new OAuthUserAgent(session));
 
     this.#agent = agent;
     this.#rpc = new Client({ handler: agent });

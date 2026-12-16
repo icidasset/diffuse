@@ -8,6 +8,7 @@ import {
   TokenRefreshError,
 } from "@atcute/oauth-browser-client";
 import { withOAuthContext } from "~/oauth/lock.js";
+import { isInvalidTokenResponse } from "~/oauth/response.js";
 
 import {
   CompositeDidDocumentResolver,
@@ -173,13 +174,15 @@ export function restoreOrFinalize() {
 
     if (did) {
       try {
-        return { session: await getSession(asDid(did)) };
+        // Restoring is only used to render connection state. Refresh tokens
+        // rotate on every use, so don't spend one (and risk losing the new
+        // token to a page navigation) until a write actually needs it.
+        return { session: await getSession(asDid(did), { allowStale: true }) };
       } catch (err) {
-        // A `TokenRefreshError` means the refresh token was rejected (revoked
-        // or expired): the session is gone and the user has to sign in again.
-        // Anything else is transient — keep the session, otherwise a flaky
-        // network at page load would permanently log the user out and every
-        // subsequent scrobble would fail silently.
+        // A `TokenRefreshError` means the stored session is missing or no
+        // longer usable: the user has to sign in again. Anything else is
+        // transient — keep the session, otherwise a flaky network at page load
+        // would permanently log the user out.
         if (err instanceof TokenRefreshError) {
           console.warn("Rocksky: stored session is no longer valid", err);
           clearStoredSessionUnlocked();
@@ -243,21 +246,53 @@ export function logout() {
  * lock so the library keeps using the Rocksky database and client id while the
  * session is refreshed, and so another module can't swap them mid-request.
  *
- * @template T
- * @param {(session: Session) => Promise<T>} fn
- * @returns {Promise<T>}
+ * `fn` returns the HTTP response. If the response rejects the access token,
+ * the agent's `handle()` has already swallowed the failed refresh and returned
+ * the original 401. Refresh explicitly here so a transient failure propagates
+ * as its own error (leaving the session stored) and only a definitively dead
+ * session clears it and throws `TokenRefreshError`.
+ *
+ * @param {(session: Session) => Promise<Response>} fn
+ * @returns {Promise<Response>}
  */
 export function withSession(fn) {
   return withOAuthContext(OWNER, configure, async () => {
-
     const did = localStorage.getItem(DID_STORAGE_KEY);
 
     if (!did) {
       throw new Error("Rocksky: no stored session");
     }
 
-    const session = await getSession(asDid(did));
+    let session;
+    try {
+      session = await getSession(asDid(did));
+    } catch (err) {
+      if (err instanceof TokenRefreshError) clearStoredSessionUnlocked();
+      throw err;
+    }
 
-    return await fn(session);
+    let response;
+    try {
+      response = await fn(session);
+    } catch (err) {
+      if (err instanceof TokenRefreshError) clearStoredSessionUnlocked();
+      throw err;
+    }
+
+    if (!isInvalidTokenResponse(response)) return response;
+
+    // `OAuthUserAgent.handle()` swallows a failed token refresh and returns
+    // the original 401; retry the refresh explicitly so transient failures are
+    // distinguishable from a revoked session.
+    const rejected = session.token.access;
+    try {
+      session = await getSession(asDid(did), { staleAccessToken: rejected });
+    } catch (err) {
+      if (err instanceof TokenRefreshError) clearStoredSessionUnlocked();
+      throw err;
+    }
+
+    response = await fn(session);
+    return response;
   });
 }

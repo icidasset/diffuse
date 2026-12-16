@@ -393,9 +393,9 @@ class TealScrobbler extends BroadcastableDiffuseElement {
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
 
-      // `OAuthUserAgent.handle()` swallows a failed token refresh and returns
-      // the original 401, so this means the session is unusable rather than
-      // the record itself being invalid.
+      // `withSession()` already retried an explicit token refresh, so a 401
+      // reaching here means the access token was still rejected rather than
+      // that the record itself is invalid.
       if (response.status === 401) {
         await this.#handleSessionLost();
       }
