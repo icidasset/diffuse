@@ -93,8 +93,13 @@ describe("components/output/raw/firkin/encrypted/incremental-loro recovery", () 
         ogWarn(...args);
       };
 
-      /** Reject the next registry read, as a lost delegation store would. */
-      let rejectNext = false;
+      /**
+       * Reject the next registry reads, as a lost delegation store would.
+       *
+       * Two rejections model a second failure landing during/after recovery:
+       * a late request carrying a pre-republish token, or the retried pull.
+       */
+      let rejectCount = 0;
       let publishes = 0;
       let registryReads = 0;
 
@@ -145,8 +150,8 @@ describe("components/output/raw/firkin/encrypted/incremental-loro recovery", () 
         if (path.startsWith("/v1/registry/")) {
           registryReads++;
 
-          if (rejectNext) {
-            rejectNext = false;
+          if (rejectCount > 0) {
+            rejectCount--;
             return json(
               { error: "proof is not in the delegation store" },
               401,
@@ -290,7 +295,7 @@ describe("components/output/raw/firkin/encrypted/incremental-loro recovery", () 
           if (ready && !option.ready()) sawUnready = true;
         }, 10);
 
-        rejectNext = true;
+        rejectCount = 2;
 
         // A bfcache restore forces a fresh read (it invalidates the listing
         // cache), which is where the fake server rejects the cycle.

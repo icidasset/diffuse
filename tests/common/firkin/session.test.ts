@@ -103,6 +103,17 @@ describe("common/firkin/session", () => {
           });
         }
 
+        if (url.startsWith("https://firkin-network.test/")) {
+          throw new TypeError("offline");
+        }
+
+        if (url.startsWith("https://firkin-quota.test/")) {
+          return new Response(JSON.stringify({ error: "delegation store full" }), {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
         throw new Error(`unexpected call: ${init?.method ?? "GET"} ${url}`);
       };
 
@@ -145,8 +156,11 @@ describe("common/firkin/session", () => {
 
         await IDB.set("diffuse/firkin/session", session);
 
-        const { ensureSessionDelegation, republishSessionDelegation } =
-          await import("~/common/firkin/session.js");
+        const {
+          ensureSessionDelegation,
+          publishSessionDelegation,
+          republishSessionDelegation,
+        } = await import("~/common/firkin/session.js");
 
         const ensured = await ensureSessionDelegation({ ...session });
         const cached = await ensureSessionDelegation({ ...session });
@@ -155,6 +169,31 @@ describe("common/firkin/session", () => {
         const recovered = await republishSessionDelegation({ ...session });
         const throttled = await republishSessionDelegation({ ...session });
 
+        // A by-CID session written without an explicit flag stays by-CID on a
+        // network failure, and a network failure cannot be retried right away.
+        const networkSession = {
+          ...session,
+          apiBase: "https://firkin-network.test",
+        };
+        delete networkSession.inlineProofs;
+
+        const networkPublished = await publishSessionDelegation(networkSession);
+        const networkInline = networkSession.inlineProofs;
+        const networkRetry = await republishSessionDelegation({
+          ...networkSession,
+        });
+
+        // A server response falls back to inline proofs, and that shape is
+        // usable for a retry.
+        const quotaSession = {
+          ...session,
+          apiBase: "https://firkin-quota.test",
+        };
+        delete quotaSession.inlineProofs;
+
+        const quotaRetry = await republishSessionDelegation(quotaSession);
+        const quotaInline = quotaSession.inlineProofs;
+
         return {
           ensured,
           cached,
@@ -162,6 +201,11 @@ describe("common/firkin/session", () => {
           recovered,
           throttled,
           total: publishes.length,
+          networkPublished,
+          networkInline,
+          networkRetry,
+          quotaRetry,
+          quotaInline,
         };
       } finally {
         globalThis.fetch = realFetch;
@@ -175,6 +219,11 @@ describe("common/firkin/session", () => {
       recovered: true,
       throttled: false,
       total: 2,
+      networkPublished: false,
+      networkInline: undefined,
+      networkRetry: false,
+      quotaRetry: true,
+      quotaInline: true,
     });
   });
 

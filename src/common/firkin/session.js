@@ -141,7 +141,9 @@ export async function publishSessionDelegation(session) {
     // published session published (its reads may still work), while a fresh
     // sign-in stays on the inline bootstrap shape it started with. A server
     // response (missing store, revoked proof, quota) is a reason to inline.
-    if (err instanceof ApiError || session.inlineProofs !== false) {
+    // Leave `inlineProofs` untouched on a non-server failure: an absent flag
+    // is the by-CID shape just like `false`.
+    if (err instanceof ApiError) {
       session.inlineProofs = true;
     }
 
@@ -255,7 +257,7 @@ export function republishSessionDelegation(session) {
   recoveryAttempts.set(key, Date.now());
 
   const run = publishSessionDelegation(session).then(
-    () => true,
+    (published) => published || session.inlineProofs === true,
     () => false,
   );
 

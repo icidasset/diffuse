@@ -6,6 +6,7 @@ import { BroadcastedOutputElement } from "../../../../common.js";
 import { defineElement } from "~/common/element.js";
 import { RpcChannel } from "~/common/worker/rpc-channel.js";
 import {
+  RECOVERY_COOLDOWN_MS,
   ensureSessionDelegation,
   getSessionClient,
   isUnauthorized,
@@ -347,6 +348,10 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   /** @type {Promise<void> | undefined} */
   #recovering;
 
+  /** Retry a transiently throttled recovery after the cooldown expires. */
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #recoveryRetry;
+
   #refreshAgain = false;
 
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -473,6 +478,7 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
   /** @override */
   disconnectedCallback() {
+    this.#clearRecoveryRetry();
     globalThis.removeEventListener("online", this.#online);
     globalThis.removeEventListener("offline", this.#offline);
     globalThis.removeEventListener("pagehide", this.#pageHide);
@@ -681,18 +687,30 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
   #recoverSession() {
     this.#recovering ??= (async () => {
       const client = await getSessionClient({ cache: blockCache });
-      if (!client) return false;
-      if (client.session.expiresAt <= Date.now()) return false;
+      if (!client) return { retry: false, unrecoverable: true };
+      if (client.session.expiresAt <= Date.now()) {
+        return { retry: false, unrecoverable: true };
+      }
 
-      return await republishSessionDelegation(client.session).catch(() =>
-        false
+      const retry = await republishSessionDelegation(client.session).catch(
+        () => false,
       );
+
+      return {
+        retry,
+        // A session that already carries its proof inline cannot be
+        // republished (there is no delegation store to populate); an auth
+        // failure is then definitive. A throttled or network-failed publish
+        // leaves a by-CID session valid until proven otherwise.
+        unrecoverable: !retry && Boolean(client.session.inlineProofs),
+      };
     })()
-      .then(async (recovered) => {
-        if (recovered) {
+      .then(async ({ retry, unrecoverable }) => {
+        if (retry) {
           // The rejected reads and writes were not applied; retry them once
           // the proof is accepted again. Pending patches are pushed by
           // `#pushUnpushed`, and a failed read is repeated by `#pull`.
+          this.#clearRecoveryRetry();
           this.#invalidateListings();
           this.#connected.value = true;
 
@@ -703,6 +721,18 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         }
 
         this.#invalidateListings();
+
+        if (!unrecoverable) {
+          // Another failure landed while a recovery was throttled (usually a
+          // late request carrying a pre-republish token), or the publish hit
+          // a transient error. The session is not known to be invalid, so
+          // keep syncing and retry once the cooldown allows it instead of
+          // asking the user to sign in again.
+          this.#scheduleRecoveryRetry();
+          return;
+        }
+
+        this.#clearRecoveryRetry();
         this.#connected.value = false;
         this.#closeChannel();
       })
@@ -711,6 +741,22 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
       });
 
     return this.#recovering;
+  }
+
+  #scheduleRecoveryRetry() {
+    if (this.#recoveryRetry !== undefined) return;
+
+    this.#recoveryRetry = setTimeout(() => {
+      this.#recoveryRetry = undefined;
+      this.#catchUp();
+    }, RECOVERY_COOLDOWN_MS + 1_000);
+  }
+
+  #clearRecoveryRetry() {
+    if (this.#recoveryRetry === undefined) return;
+
+    clearTimeout(this.#recoveryRetry);
+    this.#recoveryRetry = undefined;
   }
 
   // HINTS
