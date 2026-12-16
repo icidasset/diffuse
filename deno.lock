@@ -80,20 +80,20 @@
     "jsr:@zip-js/zip-js@^2.7.52": "2.15.0",
     "jsr:@zip-js/zip-js@^2.9.0": "2.15.0",
     "npm:98.css@~0.1.21": "0.1.21",
-    "npm:@atcute/atproto@^4.0.4": "4.0.4_@atcute+lexicons@2.1.1",
-    "npm:@atcute/car@^6.0.2": "6.0.2_@atcute+cbor@2.3.7_@atcute+cid@2.4.2",
-    "npm:@atcute/cbor@^2.3.6": "2.3.7_@atcute+cid@2.4.2",
-    "npm:@atcute/cid@^2.4.2": "2.4.2",
-    "npm:@atcute/client@^5.1.1": "5.1.2_@atcute+lexicons@2.1.1",
-    "npm:@atcute/firehose@^1.1.0": "1.2.0_@atcute+lexicons@2.1.1",
-    "npm:@atcute/identity-resolver@^2.0.1": "2.0.2_@atcute+lexicons@2.1.1",
-    "npm:@atcute/lex-cli@*": "3.3.0_@atcute+cbor@2.3.7_@atcute+cid@2.4.2",
-    "npm:@atcute/lex-cli@^3.3.0": "3.3.0_@atcute+cbor@2.3.7_@atcute+cid@2.4.2",
-    "npm:@atcute/lexicons@^2.1.1": "2.1.1",
-    "npm:@atcute/oauth-browser-client@^5.1.0": "5.1.0_@atcute+identity-resolver@2.0.2__@atcute+lexicons@2.1.1_@atcute+lexicons@2.1.1",
-    "npm:@atcute/repo@^1.0.2": "1.0.2_@atcute+cbor@2.3.7_@atcute+cid@2.4.2_@atcute+lexicons@2.1.1",
+    "npm:@atcute/atproto@5": "5.0.0_@atcute+lexicons@3.0.0",
+    "npm:@atcute/car@^6.2.0": "6.2.0_@atcute+cbor@2.3.8_@atcute+cid@2.5.0",
+    "npm:@atcute/cbor@^2.3.8": "2.3.8_@atcute+cid@2.5.0",
+    "npm:@atcute/cid@^2.5.0": "2.5.0",
+    "npm:@atcute/client@6": "6.0.0_@atcute+lexicons@3.0.0",
+    "npm:@atcute/firehose@2": "2.0.0_@atcute+lexicons@3.0.0_@atcute+cid@2.5.0",
+    "npm:@atcute/identity-resolver@^3.0.1": "3.0.1_@atcute+identity@3.0.1_@atcute+lexicons@3.0.0",
+    "npm:@atcute/lex-cli@*": "4.0.0",
+    "npm:@atcute/lex-cli@4": "4.0.0",
+    "npm:@atcute/lexicons@3": "3.0.0",
+    "npm:@atcute/oauth-browser-client@^6.0.1": "6.0.1_@atcute+identity-resolver@3.0.1_@atcute+lexicons@3.0.0_@atcute+identity@3.0.1",
+    "npm:@atcute/repo@3": "3.0.0_@atcute+cbor@2.3.8_@atcute+cid@2.5.0_@atcute+crypto@3.1.0",
     "npm:@atcute/tid@^1.1.4": "1.1.4",
-    "npm:@atcute/uint8array@^1.1.5": "1.1.5",
+    "npm:@atcute/uint8array@^1.2.1": "1.2.1",
     "npm:@awesome.me/webawesome@^3.12.0": "3.12.0_@floating-ui+utils@0.2.12_@types+react@19.3.0",
     "npm:@codemirror/autocomplete@^6.20.3": "6.20.3",
     "npm:@codemirror/lang-css@^6.3.1": "6.3.1",
@@ -438,14 +438,14 @@
     "@assemblyscript/loader@0.9.4": {
       "integrity": "sha512-HazVq9zwTVwGmqdwYzu7WyQ6FQVZ7SwET0KKQuKm55jD0IfUpZgN0OPIiZG3zV1iSrVYcN0bdwLRXI/VNCYsUA=="
     },
-    "@atcute/atproto@4.0.4_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-aEp5wQVPVbZcFJUwoi54tyT+ehRI/xtPe9T0zIvcryHAVXF/zxHtNboM+htbZLOAGsDFsqzgCyxph0Bafw7L8w==",
+    "@atcute/atproto@5.0.0_@atcute+lexicons@3.0.0": {
+      "integrity": "sha512-uyn9jb9qRyY2RngXzedkmmlQ7nf86kljVxPffarOoCBKbt2qosoUdDZrhNIjA0BTdlTFcAhD94kiP04bL29ALw==",
       "dependencies": [
         "@atcute/lexicons"
       ]
     },
-    "@atcute/car@6.0.2_@atcute+cbor@2.3.7_@atcute+cid@2.4.2": {
-      "integrity": "sha512-6AaLjO0zrFD8R/aK7jwrqHEmLzfVilu/5pv4LAcUjxIYfBrw+nThV2FVLPtA4Jt59tIhjp5tQDP+9sx1eqQp+A==",
+    "@atcute/car@6.2.0_@atcute+cbor@2.3.8_@atcute+cid@2.5.0": {
+      "integrity": "sha512-l/O15TVPhbj/WMvV4iAaf7H+pwcqr9oGgrHx/Dm1y7m58dDPIHSyscqpuumA+J5z+PEdUWRYdTqKkUXzYm+Lew==",
       "dependencies": [
         "@atcute/cbor",
         "@atcute/cid",
@@ -453,38 +453,38 @@
         "@atcute/varint"
       ]
     },
-    "@atcute/cbor@2.3.7_@atcute+cid@2.4.2": {
-      "integrity": "sha512-gkhTqd8yCovatjnLAqJlHyvkpAqyKLLLQjTpcv1XoLYEPnbN/uNNBlX2DJJ+zuIM129V9cEFDBaGp7+pSyCxDw==",
+    "@atcute/cbor@2.3.8_@atcute+cid@2.5.0": {
+      "integrity": "sha512-gazXBcNTr2U3cRaCjfRbq2GKHJnWapUUA3mgehL+0tbVXEty2wf/LIwF9z46gjqjX2DYGGwkybF8lTI3dzHaNQ==",
       "dependencies": [
         "@atcute/cid",
         "@atcute/multibase",
         "@atcute/uint8array"
       ]
     },
-    "@atcute/cid@2.4.2": {
-      "integrity": "sha512-Uy48yfyo/hPQXF+XMXWIGomF6v8IvX5ErjozXMV7rlfU3EV7PSVX3J7plJXV6MRC3iI1z3PgTZTS7V0drCQVVw==",
+    "@atcute/cid@2.5.0": {
+      "integrity": "sha512-CAZyzUdaQhuC+S7tGjoC7vgyDI2X4JU+CPO/7WjEU7HlNsAGXjSkD++5TlfnSWGDqUeqpjMZjUfFBZYHKzPHew==",
       "dependencies": [
         "@atcute/multibase",
         "@atcute/uint8array"
       ]
     },
-    "@atcute/client@5.1.2_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-V3MOJudmmbuiFfrmLR3/ZGA+PKcI4E4ZNEDGKMX/YrvFrHyElD1/gb8NxLesrlIcHefiulqfX9dAl6hOkIt7CA==",
+    "@atcute/client@6.0.0_@atcute+lexicons@3.0.0": {
+      "integrity": "sha512-kMOvnYnfxT1AapQSdCw+qzxRk9JcVJ6yKVQa0gL6fpxd/WVklByvvJqx3JWw8KEBh7L51jCXMa239D8CP+tHVw==",
       "dependencies": [
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.1",
+        "@atcute/identity",
         "@atcute/lexicons"
       ]
     },
-    "@atcute/crypto@2.4.4": {
-      "integrity": "sha512-Yc7lXz4ndDjbs+/WrKeGS+sVEr+sx8xi5zSVInKNl0FAEY6KbvcT+bjaU9A3erUVviFp9yEcu/1aSg/f+GPpBg==",
+    "@atcute/crypto@3.1.0": {
+      "integrity": "sha512-PxSn4sK884199K61wYwrTls3w1Z6NC4LswO4QYbGsqIF+eOfUzJCB56HhRwQf8ZPVJveJcnjFwFz3msW/VSNMA==",
       "dependencies": [
         "@atcute/multibase",
         "@atcute/uint8array",
         "@noble/secp256k1"
       ]
     },
-    "@atcute/firehose@1.2.0_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-u6Oh137haGOzWNFbJzakUjjDOHvVNORY5r5H4v9OfHqVzFOYwSDptMYsD2TlRf4BbdtmHfjCb7pL1/D0eMfh6Q==",
+    "@atcute/firehose@2.0.0_@atcute+lexicons@3.0.0_@atcute+cid@2.5.0": {
+      "integrity": "sha512-W3oKZfD7vk5W0iiU13NtjvpoLcOQG8rQhhWgF2vya68Kvsdp7kyBhTYZja5dY0yJiBtDc/7EDHuzNoQugUtTcA==",
       "dependencies": [
         "@atcute/cbor",
         "@atcute/lexicons",
@@ -494,44 +494,33 @@
         "partysocket"
       ]
     },
-    "@atcute/identity-resolver@2.0.2_@atcute+identity@2.0.2__@atcute+lexicons@2.1.1_@atcute+lexicons@2.1.0": {
-      "integrity": "sha512-NPavjKNRfunkMD99HjjKhEtyG76873V/N9IwwC1n+ePUW8wqTHSXstPLtGCelGBE1pA0T6RITzvbfDnMfOaCrw==",
+    "@atcute/identity-resolver@3.0.1_@atcute+identity@3.0.1_@atcute+lexicons@3.0.0": {
+      "integrity": "sha512-9omWCVxeG4Ur6DVn7NxFSZ/Zjl3xzPeG6E/AoCovTuKv09lSVdWX+ClADmGDfjV1iq/GTUXRvkRXI0CmMbp+iQ==",
       "dependencies": [
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.0",
-        "@atcute/util-fetch",
-        "valibot"
-      ]
-    },
-    "@atcute/identity-resolver@2.0.2_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-NPavjKNRfunkMD99HjjKhEtyG76873V/N9IwwC1n+ePUW8wqTHSXstPLtGCelGBE1pA0T6RITzvbfDnMfOaCrw==",
-      "dependencies": [
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.1",
+        "@atcute/identity",
         "@atcute/lexicons",
         "@atcute/util-fetch",
         "valibot"
       ]
     },
-    "@atcute/identity@2.0.2_@atcute+lexicons@2.1.0": {
-      "integrity": "sha512-amr/EQceqVtBVmjBK4uUF7nKKYuRttadigpvOcAn4dnO6SNSwSjQi8KDH9LnukEotPsSP4UDsQvNfHWEoUcslw==",
-      "dependencies": [
-        "valibot"
-      ]
-    },
-    "@atcute/identity@2.0.2_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-amr/EQceqVtBVmjBK4uUF7nKKYuRttadigpvOcAn4dnO6SNSwSjQi8KDH9LnukEotPsSP4UDsQvNfHWEoUcslw==",
+    "@atcute/identity@3.0.1_@atcute+lexicons@3.0.0": {
+      "integrity": "sha512-N2JYSRRFs0jbou92B00QuUPmYBT0S4zBWVuJvXzBuGw429wsNSuTfJtfEthE/9cjjecJYnswrSNRBORvzrTlgA==",
       "dependencies": [
         "@atcute/lexicons",
         "valibot"
       ]
     },
-    "@atcute/lex-cli@3.3.0_@atcute+cbor@2.3.7_@atcute+cid@2.4.2": {
-      "integrity": "sha512-dTDS1/xs6EeeLR5sFkraeeV+DjJEGTT2KWryeu6swlao/uz96JbmxW1fi16/FM6UOBjDBZKKtzcnCWfmb4OzHw==",
+    "@atcute/lex-cli@4.0.0": {
+      "integrity": "sha512-J+m7vJZMAZ+ktpK4rGa2NW2laE9UkszPODvwu7llvFQDyk1A2lh3lKNBVFqLmYyeP9JW9KZDCsRg4DCHMT09XA==",
       "dependencies": [
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.0",
-        "@atcute/identity-resolver@2.0.2_@atcute+identity@2.0.2__@atcute+lexicons@2.1.1_@atcute+lexicons@2.1.0",
+        "@atcute/cbor",
+        "@atcute/cid",
+        "@atcute/identity",
+        "@atcute/identity-resolver",
         "@atcute/lexicon-doc",
         "@atcute/lexicon-resolver",
         "@atcute/lexicons",
+        "@atcute/uint8array",
         "@oomfware/kempt",
         "@optique/core",
         "@optique/run",
@@ -540,29 +529,31 @@
       ],
       "bin": true
     },
-    "@atcute/lexicon-doc@3.1.0_@atcute+lexicons@2.1.0": {
-      "integrity": "sha512-kKHYf6f5rm55WuUI3JOZ4WdWC/sjDH3g30dZNwYKxY8cK41qOu601o5KtiaNj10xbt9cumuNNBQa+qOU15j0UA==",
+    "@atcute/lexicon-doc@4.0.1_@atcute+lexicons@3.0.0": {
+      "integrity": "sha512-YuQEtqY7Ul5HK0nXSShV+wkeNxxvXQBPRgxSLrDo63jLXG74tz0wSGnIhYMl1m7ukoXhCSQbSWMm1XEbEK/gjA==",
       "dependencies": [
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.0",
+        "@atcute/identity",
+        "@atcute/lexicons",
         "@atcute/uint8array",
         "@atcute/util-text",
         "valibot"
       ]
     },
-    "@atcute/lexicon-resolver@1.0.1_@atcute+identity@2.0.2__@atcute+lexicons@2.1.1_@atcute+identity-resolver@2.0.2__@atcute+identity@2.0.2___@atcute+lexicons@2.1.1__@atcute+lexicons@2.1.0_@atcute+lexicon-doc@3.1.0__@atcute+lexicons@2.1.1_@atcute+lexicons@2.1.0_@atcute+cbor@2.3.7_@atcute+cid@2.4.2": {
-      "integrity": "sha512-/IXEGEMB3uyYqWSNxsH1V2QIEO/d8TdLeSbdqTv75Bqd3aZqf2Q1Fx/asOE1P9bE0Xz0twnqxW3qQvy2SHGG8Q==",
+    "@atcute/lexicon-resolver@2.0.1_@atcute+identity@3.0.1_@atcute+identity-resolver@3.0.1_@atcute+lexicon-doc@4.0.1_@atcute+lexicons@3.0.0_@atcute+cbor@2.3.8_@atcute+cid@2.5.0": {
+      "integrity": "sha512-BtJ41izWvTB/ee8fsI8fyEqA/OFM2oq5n6kcdYG0Y3FVUHnoS+tVVTRBkgkKbkQqNrooX3Ji8VMJ3AmgLG8bhg==",
       "dependencies": [
         "@atcute/crypto",
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.0",
-        "@atcute/identity-resolver@2.0.2_@atcute+identity@2.0.2__@atcute+lexicons@2.1.1_@atcute+lexicons@2.1.0",
+        "@atcute/identity",
+        "@atcute/identity-resolver",
         "@atcute/lexicon-doc",
-        "@atcute/repo@1.0.2_@atcute+cbor@2.3.7_@atcute+cid@2.4.2_@atcute+lexicons@2.1.0",
+        "@atcute/lexicons",
+        "@atcute/repo",
         "@atcute/util-fetch",
         "valibot"
       ]
     },
-    "@atcute/lexicons@2.1.1": {
-      "integrity": "sha512-kHyqUW8g/Fq9LTctGh0TVBx0AmtecV6VSrRprrSbqKqHe9q8C6y+YPL3EMNq2l93XA1iDHkkvYwLdTcKL/lNbA==",
+    "@atcute/lexicons@3.0.0": {
+      "integrity": "sha512-WhxLz99CiUcVJ+g8ZuJdn1V9Ji7pJE2PKMnP/bUbAjw9huwLcG8B44FRNj+dlY0LhN7J0H0fusUIYq7pX+iX1g==",
       "dependencies": [
         "@atcute/uint8array",
         "@atcute/util-text",
@@ -571,37 +562,30 @@
         "esm-env"
       ]
     },
-    "@atcute/mst@1.1.0_@atcute+cbor@2.3.7_@atcute+cid@2.4.2": {
-      "integrity": "sha512-PaBoweQYlLKyhtpZBoXfUDLWh1SOQIXS4+Dr7XnvGUexrw2xpUmr7tEm0EgeZ3ksDjnJk0voxjGjMtF0mUt4Ww==",
-      "dependencies": [
-        "@atcute/cbor",
-        "@atcute/cid",
-        "@atcute/uint8array"
-      ]
-    },
     "@atcute/multibase@1.2.5": {
       "integrity": "sha512-cReTONgYpQo/VHD3ZmzPNoyBKJgSk1J4h//cvvdVVJBMar+SjlQ/sUXeTjQfuyfmDKv+TLKhmutLcvbMcQ9Rvw==",
       "dependencies": [
         "@atcute/uint8array"
       ]
     },
-    "@atcute/oauth-browser-client@5.1.0_@atcute+identity-resolver@2.0.2__@atcute+lexicons@2.1.1_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-pcRhAeNQ36Gutear6jJobumoIK1KUJAyirhXcZYhN8rzDrhP+nuBYpxl7TIgAy99Q6+2B0aouzZ8bRjlwGbZBQ==",
+    "@atcute/oauth-browser-client@6.0.1_@atcute+identity-resolver@3.0.1_@atcute+lexicons@3.0.0_@atcute+identity@3.0.1": {
+      "integrity": "sha512-DwBZeRz3bYiiyt+p4OiT0gb+9bYwus0jBpUiAVSs5Vp/YQk3nke7kIWPSvBxRYPMn2dRQeZ9VMd53e2msY49zQ==",
       "dependencies": [
         "@atcute/client",
-        "@atcute/identity-resolver@2.0.2_@atcute+lexicons@2.1.1",
+        "@atcute/identity-resolver",
         "@atcute/lexicons",
         "@atcute/oauth-crypto",
         "@atcute/oauth-types",
         "nanoid@6.0.2"
       ]
     },
-    "@atcute/oauth-crypto@1.0.1": {
-      "integrity": "sha512-ghC8ceFx0r6pi5X3dNoET1K6PNg8afeAOZLD4PKLhrpVYdRtRrgY4uqAe3ojtSIjoS6GXmVm063CoJ2xtg/MoQ==",
+    "@atcute/oauth-crypto@1.0.2": {
+      "integrity": "sha512-y1pxkgDO4C/w+mhv/Ym742r/B0GPsUC/tCm9S8uYtacLe85qENJUfV165DW2FYj5gD/1Cyo9/s753XSOAkvihg==",
       "dependencies": [
         "@atcute/multibase",
         "@atcute/uint8array",
-        "nanoid@5.1.16",
+        "@atcute/util-fetch",
+        "nanoid@6.0.2",
         "valibot"
       ]
     },
@@ -611,36 +595,24 @@
         "@atcute/oauth-crypto"
       ]
     },
-    "@atcute/oauth-types@1.0.1": {
-      "integrity": "sha512-9uFP/nK0PgPDsaNbLArzrCHvTZO1k04cSEX5jZ75W2Jh7Jxbh/CSTenSrad3CZXuX6y6hDquEtl6H/IqLtTmHw==",
+    "@atcute/oauth-types@1.1.0": {
+      "integrity": "sha512-MTBbeWvuIiV0wPPR6XgNaPSXCCQiptCA1iIsnYL8EaTPLZpMrphbclvL0m7WmTwRI+tGMai/x5v2Y7WW2q5WtA==",
       "dependencies": [
-        "@atcute/identity@2.0.2_@atcute+lexicons@2.1.1",
+        "@atcute/identity",
         "@atcute/lexicons",
         "@atcute/oauth-keyset",
         "valibot"
       ]
     },
-    "@atcute/repo@1.0.2_@atcute+cbor@2.3.7_@atcute+cid@2.4.2_@atcute+lexicons@2.1.0": {
-      "integrity": "sha512-fsAuGbagOW52nSFtf/TWBx25A6xpZvzxBk0+S14Bp5sGNq7JoQ0zyu40P7b6+L8b/buB+1ACHPntYsKqCI4Awg==",
+    "@atcute/repo@3.0.0_@atcute+cbor@2.3.8_@atcute+cid@2.5.0_@atcute+crypto@3.1.0": {
+      "integrity": "sha512-067hPygfg2kWR58if6YG+THa2GqrV/a8oyC3g/hZWMmPWzLHo3K5YgvvsU4nR/wUCo9wQU8fNSht2W6dsTcObQ==",
       "dependencies": [
         "@atcute/car",
         "@atcute/cbor",
         "@atcute/cid",
         "@atcute/crypto",
-        "@atcute/mst",
-        "@atcute/uint8array"
-      ]
-    },
-    "@atcute/repo@1.0.2_@atcute+cbor@2.3.7_@atcute+cid@2.4.2_@atcute+lexicons@2.1.1": {
-      "integrity": "sha512-fsAuGbagOW52nSFtf/TWBx25A6xpZvzxBk0+S14Bp5sGNq7JoQ0zyu40P7b6+L8b/buB+1ACHPntYsKqCI4Awg==",
-      "dependencies": [
-        "@atcute/car",
-        "@atcute/cbor",
-        "@atcute/cid",
-        "@atcute/crypto",
-        "@atcute/lexicons",
-        "@atcute/mst",
-        "@atcute/uint8array"
+        "@atcute/uint8array",
+        "@mary-ext/ds-queue"
       ]
     },
     "@atcute/tid@1.1.4": {
@@ -652,11 +624,11 @@
     "@atcute/time-ms@1.3.3": {
       "integrity": "sha512-FeK2Xsv4ymP+PoTWtmMFuJmpxDBQsj+jNMnd/YpIm3etcIPj1YFb7DeTAG1c/Xvp8AM38MLdqUCc35/mANnBtw=="
     },
-    "@atcute/uint8array@1.1.5": {
-      "integrity": "sha512-1SFCXOtjE3ismP92CqzbOfYSwJmPPPFbj798wLXSpLv2hSd5OIaUrTh6EqRVR1VZ3ZhR+vaBmd3kxAN0wkw+gQ=="
+    "@atcute/uint8array@1.2.1": {
+      "integrity": "sha512-qsDY5lKIutT5FJeVOD3Au0OxqRJjEd5UKm4z7zM0kMQFX4vMKfBIEmBMDAEUpwZXlpxkvGhVZ1PEu67BG9o8cw=="
     },
-    "@atcute/util-fetch@2.0.2": {
-      "integrity": "sha512-I0oenHlJjwRpWPyAJojox5H0z9NthhdMFaEjtkxyjo85VPPxk1vMJk/1ZjMJsrs1SgHhB3spazEWzV5DW8w70A==",
+    "@atcute/util-fetch@2.1.0": {
+      "integrity": "sha512-zn1+4iHoIo7E5XLSCBkPYUd0IwE/tgdLdbqqLrxZrC3e9lB8vpA+v3TryivD+cB6mO4kSJXjCQoaAs0/cbwtyA==",
       "dependencies": [
         "valibot"
       ]
@@ -667,8 +639,8 @@
         "unicode-segmenter"
       ]
     },
-    "@atcute/varint@2.0.2": {
-      "integrity": "sha512-/+hS1juMgnmf6eL6lICUkTw7wcGTo3I+Q0L1PI521mUz77rGSC6nXAUNKtvm2wYJpuWdEGq+GILGoYkOArn0TQ=="
+    "@atcute/varint@2.0.3": {
+      "integrity": "sha512-z+tnyZvNvdDLzfXP2ufY40stWeYBh5U7xs5LKWljSDtL2XenJHDXOBk1suQ8PTibW3Sk0yAejt14YY6VDP8PhA=="
     },
     "@awesome.me/webawesome@3.12.0_@floating-ui+utils@0.2.12_@types+react@19.3.0": {
       "integrity": "sha512-cO/vSvlyZqiki1upynxpk9q2N48U2+nflIj40OtCKYOs6ZXa4zXhW6+asXKOfeNw1AnD4nzsSIdZSt/Ti9QONA==",
@@ -1144,14 +1116,17 @@
     "@marijn/find-cluster-break@1.0.4": {
       "integrity": "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="
     },
-    "@mary-ext/event-iterator@1.1.0": {
-      "integrity": "sha512-uL6XFBsfAq+h6wnmioLTDMKzgbuKKQTo/2k512W1w1M5SgVroS6+D4MOD+j1K0loEYUJD9rIKV0Fo5ETZlgafw==",
+    "@mary-ext/ds-queue@0.1.0": {
+      "integrity": "sha512-7CIK/NZrACIzPq2x8SyRFMe7glujx4v1foQfJV6/WOvfosMcn/XOX+ZzrGo3+vjIGE5aEmQpFjWO3lktnOu+xQ=="
+    },
+    "@mary-ext/event-iterator@1.1.1": {
+      "integrity": "sha512-G+moITMlbSWPoB/ZGY52g2+8EjVIVcXnsnB9TMj6cF9kS9ZND+pcxzMkcIC0jM9ULYenNecf1ctZ7F6IxDcI9A==",
       "dependencies": [
-        "yocto-queue@1.2.2"
+        "@mary-ext/ds-queue"
       ]
     },
-    "@mary-ext/simple-event-emitter@1.0.2": {
-      "integrity": "sha512-A644JdOf+KfTGyX/EYf8AI1Y18mM7369KrhtOVkdEwRa2QIC0Botv7XWnK6/XU7HuQfvtFpCufmHJC3hi4YMuw=="
+    "@mary-ext/simple-event-emitter@1.1.0": {
+      "integrity": "sha512-Tx5raGtZ0n3f42+04rDt0G6n008g5FwxPQIkZcsMSkKB2dNTQnRkvk/iaa59khud71Ckiz1pH9HPetGO7w/Xaw=="
     },
     "@msgpack/msgpack@3.1.3": {
       "integrity": "sha512-47XIizs9XZXvuJgoaJUIE2lFoID8ugvc0jzSHP+Ptfk8nTbnR8g788wv48N03Kx0UkAv559HWRQ3yzOgzlRNUA=="
@@ -1182,8 +1157,8 @@
     "@noble/hashes@2.4.0": {
       "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="
     },
-    "@noble/secp256k1@3.2.0": {
-      "integrity": "sha512-Z3ZAWOTxJ0EuTuZTi7Y69iK7GgrLHh8sgm45lVDhg/b3Nk1TpAiKhick2KkZisHuupeepSkyIydN/J459SdX1w=="
+    "@noble/secp256k1@3.3.0": {
+      "integrity": "sha512-CK4x4wbZ69I1EoRMb4gtKlRXUwcRliCyuXfdwv93zcj8a9Ghn0JO+Ro8DB8GF+b4wh8wQE7rD6/BMqSxg15VWQ=="
     },
     "@nodelib/fs.scandir@2.1.5": {
       "integrity": "sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==",
@@ -1208,11 +1183,11 @@
     "@oomfware/kempt@0.1.4": {
       "integrity": "sha512-7ik6b58VC17dMX2SZq0LUHaOYupavbtXFA3UxIsAPV2Gc8+HXv9BLJ9Di52zn/8RkDWhoLf0TAcfGYHlnHUiuw=="
     },
-    "@optique/core@1.3.0": {
-      "integrity": "sha512-Mg0onYl6TswC2+BGkTIycltIQ/rFzPfu6g6LcxT63wXiu8MiyK7xoXnoRmmQGPHv+gJ3qFvl4gc/q1C8bMpdew=="
+    "@optique/core@1.4.0": {
+      "integrity": "sha512-ERjwixdopjgnHDX/E+nC/549QXWjWr7hnerw0v9+jdtYZBE9wq7uiPraE82ZDa0jLFECxO9umPz2wwaPG09z/g=="
     },
-    "@optique/run@1.3.0": {
-      "integrity": "sha512-LhnBjIGK1CfF1nW+1sLxyI+EZ4/JZBy5EEMmkdXfmViDdQzJOvJKjEkF1ofxDpjfWcbs4fW8XkMBxE8zRCnwrA==",
+    "@optique/run@1.4.0": {
+      "integrity": "sha512-jJzUP2B4meOVwpqAuWTskHiul/9gq2nhkWcltmOxJWJAaAvezXSLMc1/4q34LvakedKgERbByJn1d0MYe/Ft4A==",
       "dependencies": [
         "@optique/core"
       ]
@@ -2554,7 +2529,7 @@
     "p-limit@3.1.0": {
       "integrity": "sha512-TYOanM3wGwNGsZN2cVTYPArw454xnXj5qmWF1bEoAc4+cU/ol7GVh7odevjp1FNHduHc3KZMcFduxU5Xc6uJRQ==",
       "dependencies": [
-        "yocto-queue@0.1.0"
+        "yocto-queue"
       ]
     },
     "p-locate@5.0.0": {
@@ -3228,8 +3203,8 @@
     "util-deprecate@1.0.2": {
       "integrity": "sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw=="
     },
-    "valibot@1.5.0": {
-      "integrity": "sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ=="
+    "valibot@1.6.0": {
+      "integrity": "sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ=="
     },
     "w3c-keyname@2.2.8": {
       "integrity": "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ=="
@@ -3281,9 +3256,6 @@
     },
     "yocto-queue@0.1.0": {
       "integrity": "sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q=="
-    },
-    "yocto-queue@1.2.2": {
-      "integrity": "sha512-4LCcse/U2MHZ63HAJVE+v71o7yOdIe4cZ70Wpf8D/IyjDKYQLV5GD46B+hSTjJsvV5PztjvHoU580EftxjDZFQ=="
     }
   },
   "redirects": {
@@ -3903,19 +3875,19 @@
       "jsr:@vicary/debounce-microtask@~0.1.8",
       "jsr:@zip-js/zip-js@^2.9.0",
       "npm:98.css@~0.1.21",
-      "npm:@atcute/atproto@^4.0.4",
-      "npm:@atcute/car@^6.0.2",
-      "npm:@atcute/cbor@^2.3.6",
-      "npm:@atcute/cid@^2.4.2",
-      "npm:@atcute/client@^5.1.1",
-      "npm:@atcute/firehose@^1.1.0",
-      "npm:@atcute/identity-resolver@^2.0.1",
-      "npm:@atcute/lex-cli@^3.3.0",
-      "npm:@atcute/lexicons@^2.1.1",
-      "npm:@atcute/oauth-browser-client@^5.1.0",
-      "npm:@atcute/repo@^1.0.2",
+      "npm:@atcute/atproto@5",
+      "npm:@atcute/car@^6.2.0",
+      "npm:@atcute/cbor@^2.3.8",
+      "npm:@atcute/cid@^2.5.0",
+      "npm:@atcute/client@6",
+      "npm:@atcute/firehose@2",
+      "npm:@atcute/identity-resolver@^3.0.1",
+      "npm:@atcute/lex-cli@4",
+      "npm:@atcute/lexicons@3",
+      "npm:@atcute/oauth-browser-client@^6.0.1",
+      "npm:@atcute/repo@3",
       "npm:@atcute/tid@^1.1.4",
-      "npm:@atcute/uint8array@^1.1.5",
+      "npm:@atcute/uint8array@^1.2.1",
       "npm:@awesome.me/webawesome@^3.12.0",
       "npm:@codemirror/autocomplete@^6.20.3",
       "npm:@codemirror/lang-css@^6.3.1",

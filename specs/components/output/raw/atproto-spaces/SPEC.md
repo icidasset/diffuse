@@ -1580,11 +1580,15 @@ A later upgrade to the typed space lexicons is optional:
 @atcute/oauth-browser-client ^5.1.0  -> ^6.0.0
 ```
 
-That is a coordinated major upgrade, not an additive dependency. If it is done,
-verify `Client`, `OAuthUserAgent`, `configureOAuth`, `createAuthorizationUrl`,
-and the identity resolver APIs against `src/common/atproto.js`,
-`src/oauth/atproto.js`, `src/components/output/raw/atproto-spaces/oauth.js`, and
-the Rocksky/teal.fm OAuth modules. Pin exact versions while Spaces is beta.
+That is a coordinated major upgrade, not an additive dependency. **Status:** this
+upgrade has been applied — the repo now pins `@atcute/atproto ^5.0.0`,
+`@atcute/client ^6.0.0`, `@atcute/identity-resolver ^3.0.1`,
+`@atcute/lexicons ^3.0.0`, `@atcute/oauth-browser-client ^6.0.1`, and
+`@atcute/lex-cli ^4.0.0`. When upgrading further, verify `Client`,
+`OAuthUserAgent`, `configureOAuth`, `createAuthorizationUrl`, and the identity
+resolver APIs against `src/common/atproto.js`, `src/oauth/atproto.js`,
+`src/components/output/raw/atproto-spaces/oauth.js`, and the Rocksky/teal.fm
+OAuth modules. Pin exact versions while Spaces is beta.
 
 If the upgrade proves too disruptive, the fallback is to isolate the official
 `@atproto/lex-space` client behind an adapter module with its own OAuth session.

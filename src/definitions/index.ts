@@ -1,5 +1,7 @@
 export * as ShDiffuseOutputCollaboration from "./types/sh/diffuse/output/collaboration.ts";
 export * as ShDiffuseOutputFacet from "./types/sh/diffuse/output/facet.ts";
+export * as ShDiffuseOutputHidden from "./types/sh/diffuse/output/hidden.ts";
+export * as ShDiffuseOutputKeyring from "./types/sh/diffuse/output/keyring.ts";
 export * as ShDiffuseOutputPlaylistItem from "./types/sh/diffuse/output/playlistItem.ts";
 export * as ShDiffuseOutputPlaylistItemBundle from "./types/sh/diffuse/output/playlistItemBundle.ts";
 export * as ShDiffuseOutputSetting from "./types/sh/diffuse/output/setting.ts";

@@ -16,6 +16,7 @@
 - Fixed duplicate scrobbles from retry storms, Albums.app queue clicks, missing artwork caching, and Teal.fm scrobbles leaking private track URIs.
 - The refiner no longer persists ephemeral tracks and restores cached tracks correctly.
 - AT Protocol components no longer sign out on a transient token refresh failure, and scrobblers no longer spend rotating refresh tokens on every page load.
+- Upgraded the AT Protocol libraries to atcute 6 / lexicons 3 / client 6, including the OAuth browser client 6.0.1 and lexicon CLI 4.
 - Added an upgrade dialog that shows the changelog and highlights breaking changes before upgrading.
 
 
