@@ -10,10 +10,16 @@
 - Added a File explorer window to the Winamp theme.
 - Firkin files are now addressed by host and CID, so they can be resolved outside the owner's session; the File Manager can now create the account source.
 - Unavailable outputs now notify instead of being deselected, and S3/Dropbox sync problems are reported with clearer details and retries.
-- Firkin outputs recover from an instance that no longer has their session delegation by re-publishing it instead of asking for a new sign-in.
+- Firkin outputs recover from an instance that no longer has their session delegation by re-publishing it instead of asking for a new sign-in; throttled retries stay connected, session writes are serialized across tabs and workers, and inline-proof replay rejections get one bounded retry.
 - The Loro output engine now runs in a SharedWorker, keeping applies and imports off the main thread; decrypted Record Sync fields are cached.
 - Record Sync now persists freshly listed tracks, and File Manager source processing is scoped to the affected source.
+- File Manager now shows local and remote track groups as summary cards with filterable full-list dialogs, supports selecting folders recursively, and hides deleted tracks immediately.
+- Path playlists now skip cached ephemeral tracks and Firkin blob URIs.
+- Added a sync setup flow for choosing a single service (Atmosphere or Dropbox) for userdata and audio file sync, or configuring the two separately.
+- Added an Atmosphere audio uploader and input that store encrypted files in the library Space using official AT Protocol Spaces URIs, including playback from shared libraries.
+- Choosing Dropbox in sync setup now configures both the userdata output and File Manager sync.
 - Fixed duplicate scrobbles from retry storms, Albums.app queue clicks, missing artwork caching, and Teal.fm scrobbles leaking private track URIs.
+- Facet content now waits for its styles before revealing, avoiding an unstyled flash on load.
 - The refiner no longer persists ephemeral tracks and restores cached tracks correctly.
 - AT Protocol components no longer sign out on a transient token refresh failure, and scrobblers no longer spend rotating refresh tokens on every page load.
 - Upgraded the AT Protocol libraries to atcute 6 / lexicons 3 / client 6, including the OAuth browser client 6.0.1 and lexicon CLI 4.
