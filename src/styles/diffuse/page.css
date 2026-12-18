@@ -614,9 +614,413 @@ textarea {
   }
 }
 
+.composition-view {
+  --comp-interface-front: var(--accent-twist-2);
+  --comp-interface-top: oklch(from var(--accent-twist-2) calc(l + 0.16) c h);
+  --comp-interface-side: oklch(from var(--accent-twist-2) calc(l - 0.07) c h);
+  --comp-interface-stroke: oklch(
+    from var(--accent-twist-2) calc(l - 0.24) c h / 0.75
+  );
+  --comp-interface-ghost-fill: oklch(from var(--accent-twist-2) l c h / 0.15);
+  --comp-interface-ghost-stroke: oklch(from var(--accent-twist-2) l c h / 0.7);
+
+  --comp-feature-front: var(--accent-twist-4);
+  --comp-feature-top: oklch(from var(--accent-twist-4) calc(l + 0.16) c h);
+  --comp-feature-side: oklch(from var(--accent-twist-4) calc(l - 0.07) c h);
+  --comp-feature-stroke: oklch(
+    from var(--accent-twist-4) calc(l - 0.24) c h / 0.75
+  );
+  --comp-feature-ghost-fill: oklch(from var(--accent-twist-4) l c h / 0.15);
+  --comp-feature-ghost-stroke: oklch(from var(--accent-twist-4) l c h / 0.7);
+
+  --comp-terrain-low: oklch(from var(--bg-color) calc(l - 0.24) 0.02 h);
+  --comp-terrain-high: oklch(from var(--bg-color) calc(l + 0.03) 0.02 h);
+  --comp-terrain-shade: oklch(from var(--bg-color) calc(l - 0.42) 0.02 h);
+  --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.22);
+  --comp-water-fill: oklch(from var(--bg-color) calc(l - 0.12) 0.03 230 / 0.55);
+  --comp-water-stroke: oklch(from var(--text-color) l c h / 0.18);
+
+  .composition-view__canvas {
+    background: oklch(from var(--bg-color) calc(l - 0.025) c h);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    padding: var(--space-sm);
+    position: relative;
+    width: 100%;
+
+    svg {
+      display: block;
+      height: 100%;
+      width: 100%;
+    }
+
+    polygon[data-facet] {
+      cursor: pointer;
+      transition: opacity 150ms;
+    }
+
+    &.is-highlighting polygon[data-facet]:not(.is-active) {
+      opacity: 0.22;
+    }
+
+    @media (width < 42rem) {
+      padding: var(--space-2xs);
+    }
+  }
+
+  .composition-view__stage {
+    margin-inline: auto;
+    position: relative;
+    width: 100%;
+  }
+
+  .composition-view__tip {
+    background: oklch(from var(--bg-color) calc(l + 0.2) c h);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: var(--box-shadow-lg);
+    color: var(--text-color);
+    font-size: var(--fs-xs);
+    max-width: min(17rem, 55%);
+    padding: var(--space-sm);
+    pointer-events: none;
+    position: absolute;
+    right: var(--space-sm);
+    top: var(--space-sm);
+    z-index: 2;
+
+    @media (prefers-color-scheme: dark) {
+      background: oklch(from var(--bg-color) calc(l - 0.05) c h);
+    }
+  }
+
+  .composition-view__tip-head {
+    align-items: center;
+    display: flex;
+    font-size: var(--fs-2xs);
+    font-weight: 600;
+    gap: var(--space-2xs);
+    justify-content: space-between;
+    letter-spacing: var(--tracking-wide);
+    text-transform: uppercase;
+  }
+
+  .composition-view__tip-hint {
+    font-weight: 500;
+    letter-spacing: normal;
+    opacity: 0.5;
+    text-align: right;
+    text-transform: none;
+  }
+
+  .composition-view__tip-title {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    margin-top: var(--space-3xs);
+  }
+
+  .composition-view__tip-description {
+    color: oklch(from currentColor l c h / 0.65);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    margin-top: var(--space-2xs);
+    overflow: hidden;
+
+    p,
+    ul,
+    ol {
+      margin: 0;
+      max-width: 100%;
+    }
+
+    & > * + * {
+      margin-top: var(--space-3xs);
+    }
+
+    ul,
+    ol {
+      padding-left: var(--space-md);
+    }
+  }
+
+  .composition-view__tip-meta {
+    color: oklch(from currentColor l c h / 0.55);
+    margin-top: var(--space-2xs);
+
+    a {
+      text-underline-offset: 3px;
+    }
+  }
+
+  .composition-view__legend {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: var(--fs-xs);
+    gap: var(--space-xs) var(--space-sm);
+    justify-content: center;
+    margin-top: var(--space-sm);
+  }
+
+  .composition-view__legend-item {
+    align-items: center;
+    display: inline-flex;
+    gap: var(--space-2xs);
+    opacity: 0.65;
+  }
+
+  .composition-view__count {
+    opacity: 0.55;
+  }
+
+  .composition-view__swatch {
+    border-radius: 9999px;
+    flex: none;
+    height: 0.5rem;
+    width: 0.5rem;
+  }
+
+  .composition-view__swatch--interface {
+    background-color: var(--accent-twist-2);
+  }
+
+  .composition-view__swatch--feature {
+    background-color: var(--accent-twist-4);
+  }
+
+  .composition-view__swatch--neutral {
+    background-color: var(--comp-terrain-low);
+    border: 1px solid var(--comp-terrain-stroke);
+  }
+
+  .composition-view__swatch--ghost {
+    background-color: transparent;
+    border: 1px dashed currentColor;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .composition-view {
+    --comp-terrain-low: oklch(from var(--bg-color) l 0.01 h);
+    --comp-terrain-high: oklch(from var(--bg-color) calc(l + 0.28) 0.01 h);
+    --comp-terrain-shade: oklch(from var(--bg-color) calc(l - 0.1) 0.01 h);
+  }
+}
+
+.voxel-grid {
+  display: grid;
+  gap: var(--space-lg) var(--space-md);
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+  max-width: 100%;
+  padding: 0;
+
+  li::marker {
+    content: none;
+  }
+
+  @media (min-width: 42rem) {
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(12rem, 100%), 1fr)
+    );
+  }
+}
+
+.voxel-item {
+  --voxel-stroke: oklch(from var(--grid-item-color) calc(l - 0.24) c h / 0.75);
+  --voxel-top: oklch(from var(--grid-item-color) calc(l + 0.16) c h);
+  --voxel-front: var(--grid-item-color);
+  --voxel-side: oklch(from var(--grid-item-color) calc(l - 0.07) c h);
+  --voxel-bottom: oklch(from var(--grid-item-color) calc(l - 0.16) c h);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transition: border-color 250ms, opacity 250ms;
+
+  &[data-disabled] {
+    opacity: 0.4;
+
+    &:hover,
+    &:focus-within {
+      opacity: 0.7;
+    }
+  }
+
+  &:hover,
+  &:focus-within {
+    border-color: oklch(from var(--grid-item-color) l c h / 0.4);
+  }
+
+  .voxel-item__art {
+    align-items: center;
+    aspect-ratio: 5 / 4;
+    background: radial-gradient(
+      circle at 50% 75%,
+      oklch(from var(--grid-item-color) l c h / 0.09),
+      transparent 62%
+    );
+    border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+    display: flex;
+    flex: none;
+    justify-content: center;
+    min-height: 0;
+    overflow: hidden;
+    padding: var(--space-sm);
+    position: relative;
+
+    .voxel-item__sculpture {
+      height: 100%;
+      width: 100%;
+    }
+
+    svg {
+      height: 100%;
+      transform-origin: 50% 60%;
+      transition: transform 250ms;
+      width: 100%;
+    }
+  }
+
+  &:hover .voxel-item__art svg,
+  &:focus-within .voxel-item__art svg {
+    transform: scale(1.03);
+  }
+
+  .voxel-item__footer {
+    align-items: center;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    gap: var(--space-2xs);
+    justify-content: space-between;
+    padding: var(--space-3xs) var(--space-2xs);
+  }
+
+  .voxel-item__title {
+    flex: 1;
+    font-size: var(--fs-sm);
+    min-width: 0;
+    overflow: hidden;
+
+    & > * {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .voxel-item__menu {
+    align-items: center;
+    display: flex;
+    flex: none;
+    font-size: var(--fs-sm);
+
+    hr {
+      height: var(--space-sm);
+      margin: 0;
+      width: 1px;
+    }
+
+    button,
+    .button {
+      --button-bg-opacity: 0.35;
+      align-items: center;
+      border-radius: var(--radius-sm);
+      display: flex;
+      flex: 0 0 auto;
+      justify-content: center;
+      padding: var(--space-3xs) var(--space-2xs);
+    }
+
+    &.voxel-item__menu--active {
+      button,
+      .button {
+        color: var(--grid-item-color);
+        opacity: 0.55;
+
+        &:focus,
+        &:hover {
+          opacity: 1;
+        }
+      }
+    }
+  }
+
+  .voxel-item__overlay {
+    background: oklch(from var(--bg-color) calc(l + 0.15) c h / 0.95);
+    backdrop-filter: blur(3px);
+    border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+    color: var(--text-color);
+    display: flex;
+    flex-direction: column;
+    font-size: var(--fs-xs);
+    inset: 0;
+    opacity: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-sm);
+    pointer-events: none;
+    position: absolute;
+    transition: opacity 180ms, visibility 180ms;
+    visibility: hidden;
+    z-index: 1;
+
+    @media (prefers-color-scheme: dark) {
+      background: oklch(from var(--bg-color) calc(l - 0.05) c h / 0.95);
+    }
+  }
+
+  .voxel-item__overlay-description {
+    p,
+    ul,
+    ol {
+      margin: 0;
+      max-width: 100%;
+      text-wrap: pretty;
+    }
+
+    & > * + * {
+      margin-top: var(--space-2xs);
+    }
+
+    ul,
+    ol {
+      padding-left: var(--space-md);
+    }
+
+    a {
+      color: var(--grid-item-color);
+      text-underline-offset: 3px;
+    }
+  }
+
+  .voxel-item__overlay-meta {
+    margin-top: auto;
+    opacity: 0.55;
+    padding-top: var(--space-2xs);
+
+    a {
+      text-underline-offset: 3px;
+    }
+  }
+
+  &:hover .voxel-item__overlay,
+  &:focus-within .voxel-item__overlay {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+  }
+}
+
 .grid-filter {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2xs);
   margin-bottom: var(--space-md);
   margin-top: var(--space-md);
@@ -648,7 +1052,21 @@ textarea {
     transition: opacity 250ms;
   }
 
+  .grid-filter--output-info {
+    align-items: center;
+    display: flex;
+    gap: var(--space-2xs);
+    margin-left: auto;
+    min-width: 0;
+  }
+
   .grid-filter--categories {
+    align-items: center;
+    display: flex;
+    gap: var(--space-2xs);
+  }
+
+  .grid-filter--views {
     align-items: center;
     display: flex;
     gap: var(--space-2xs);

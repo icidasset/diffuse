@@ -12,6 +12,8 @@ import { nothing } from "~/common/element.js";
 import { deleteFacet, toggleFacetEnabled, toggleFacetFavourite } from "./crud.js";
 import { output } from "./output.js";
 import { openAddFromURIModal } from "./from-uri.js";
+import { facetSculpture } from "./dashboard-voxel.js";
+import { facetComposition } from "./dashboard-composition.js";
 
 // Signals
 const FILTER_STORAGE_KEY = "diffuse/dashboard/filter";
@@ -38,6 +40,30 @@ effect(() => {
     String(unfavouriteCollapsed.get()),
   );
 });
+
+const VIEW_STORAGE_KEY = "diffuse/dashboard/view";
+const VIEW_OPTIONS = [
+  { value: "grid", label: "Grid", icon: "ph-bold ph-grid-four" },
+  { value: "voxel", label: "Voxel", icon: "ph-bold ph-cube" },
+  { value: "composition", label: "Composition", icon: "ph-bold ph-buildings" },
+];
+const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
+const activeView = signal(
+  storedView === "composition"
+    ? "composition"
+    : storedView === "voxel" || storedView === "minimal"
+    ? "voxel"
+    : "grid",
+);
+
+effect(() => {
+  localStorage.setItem(VIEW_STORAGE_KEY, activeView.get());
+});
+
+/** @param {string} view */
+function setView(view) {
+  activeView.set(view);
+}
 
 /** @param {string} filter */
 function setFilter(filter) {
@@ -125,6 +151,9 @@ function _renderList(output, listEl) {
   }
 
   const filter = activeFilter.get();
+  const view = activeView.get();
+  const voxel = view === "voxel";
+  const composition = view === "composition";
 
   /** @param {Facet} a @param {Facet} b */
   const sortByName = (a, b) =>
@@ -165,15 +194,6 @@ function _renderList(output, listEl) {
         All
       </button>
       <button
-        class="button--border button--tiny button--bg-twist-4 button--tr-twist-4 ${filter ===
-            "prelude"
-          ? ""
-          : "button--transparent"}"
-        @click="${() => setFilter("prelude")}"
-      >
-        Features
-      </button>
-      <button
         class="button--border button--tiny button--bg-twist-2 button--tr-twist-2 ${filter ===
             "interface"
           ? ""
@@ -181,6 +201,15 @@ function _renderList(output, listEl) {
         @click="${() => setFilter("interface")}"
       >
         Interfaces
+      </button>
+      <button
+        class="button--border button--tiny button--bg-twist-4 button--tr-twist-4 ${filter ===
+            "prelude"
+          ? ""
+          : "button--transparent"}"
+        @click="${() => setFilter("prelude")}"
+      >
+        Features
       </button>
 
       <button
@@ -205,13 +234,133 @@ function _renderList(output, listEl) {
         </span>
       </button>
 
-      <div style="flex: 1"></div>
+      <div class="grid-filter--views" role="group" aria-label="View">
+        ${VIEW_OPTIONS.map((option) => html`
+          <button
+            class="button--border button--tiny ${view === option.value
+              ? ""
+              : "button--transparent"}"
+            title="${option.label} view"
+            aria-pressed="${view === option.value ? "true" : "false"}"
+            @click="${() => setView(option.value)}"
+          >
+            <span class="with-repositioned-icon">
+              <i class="${option.icon}"></i>
+              <span>${option.label}</span>
+            </span>
+          </button>
+        `)}
+      </div>
 
       ${outputLabel === null ? nothing : html`
-        <span class="grid-filter--label grid-filter--label-output"
-        >Userdata from</span>
-        <span class="grid-filter--output">${outputLabel}</span>
+        <div class="grid-filter--output-info">
+          <span class="grid-filter--label grid-filter--label-output"
+          >Userdata from</span>
+          <span class="grid-filter--output">${outputLabel}</span>
+        </div>
       `}
+    </div>
+  `;
+
+  /** @param {Facet} c */
+  const renderTitle = (c) =>
+    c.kind === "prelude"
+      ? html`
+        <span style="display: inline-block; padding: var(--space-3xs) 0">
+          ${c.name}
+        </span>
+      `
+      : html`
+        <a
+          href="l/?id=${c.id}"
+          style="display: inline-block; padding: var(--space-3xs) 0"
+        >
+          ${c.name}
+        </a>
+      `;
+
+  /** @param {Facet} c */
+  const renderDescription = (c) =>
+    c.description?.trim().length
+      ? unsafeHTML(marked.parse(c.description, { async: false }))
+      : nothing;
+
+  /** @param {Facet} c */
+  const renderMeta = (c) =>
+    c.uri && !c.resources
+      ? html`
+        <span class="with-icon">
+          <i class="ph-fill ph-binoculars"></i>
+          <span>Tracking the original <a href="${c.uri}">URI</a></span>
+        </span>
+      `
+      : html`
+        <span class="with-icon">
+          <i class="ph-fill ph-code-simple"></i>
+          <span>Custom code</span>
+        </span>
+      `;
+
+  /** @param {Facet} c */
+  const renderMenu = (c) => html`
+    <button
+      class="button--transparent"
+      title="${(c.enabled ?? true)
+        ? c.kind === "prelude" ? "Disable" : "Dim"
+        : c.kind === "prelude"
+        ? "Enable"
+        : "Light"}"
+      @click="${toggleFacetEnabled({ id: c.id })}"
+    >
+      <i class="${(c.enabled ?? true)
+        ? c.kind === "prelude"
+          ? "ph-fill ph-lightning"
+          : "ph-fill ph-eye"
+        : c.kind === "prelude"
+        ? "ph-bold ph-lightning-slash"
+        : "ph-bold ph-eye-slash"}"></i>
+    </button>
+    <hr />
+    <button
+      class="button--transparent"
+      title="More actions"
+      popovertarget="facet-menu-${c.id}"
+    >
+      <i class="ph-bold ph-dots-three-vertical"></i>
+    </button>
+    <div id="facet-menu-${c.id}" class="dropdown" popover>
+      <a
+        class="with-icon"
+        href="#"
+        @click="${(/** @type {MouseEvent} */ e) => {
+          e.preventDefault();
+          if (!c.favourite) unfavouriteCollapsed.set(false);
+          toggleFacetFavourite({ id: c.id })();
+        }}"
+      >
+        <i class="${c.favourite
+          ? "ph-bold ph-star"
+          : "ph-fill ph-star"}"></i>
+        ${c.favourite ? "Unfavourite" : "Favourite"}
+      </a>
+      <a
+        class="with-icon"
+        href="create/?id=${encodeURIComponent(c.id)}"
+      >
+        <i class="ph-fill ph-code-block"></i>
+        Edit
+      </a>
+      <a
+        class="with-icon"
+        href="#"
+        @click="${(/** @type {MouseEvent} */ e) => {
+          e.preventDefault();
+          deleteFacet({ id: c.id })();
+        }}"
+      >
+        <i class="ph-fill ph-skull"></i>
+        Delete
+      </a>
     </div>
   `;
 
@@ -219,21 +368,6 @@ function _renderList(output, listEl) {
   const renderItems = (items) =>
     items.map((c) => {
       const color = FacetCategory.color(c);
-
-      const title = c.kind === "prelude"
-        ? html`
-          <span style="display: inline-block; padding: var(--space-3xs) 0">
-            ${c.name}
-          </span>
-        `
-        : html`
-          <a
-            href="l/?id=${c.id}"
-            style="display: inline-block; padding: var(--space-3xs) 0"
-          >
-            ${c.name}
-          </a>
-        `;
 
       return keyed(
         c.id,
@@ -245,31 +379,12 @@ function _renderList(output, listEl) {
           >
             <div class="grid-item__contents">
               <div class="grid-item__title" style="color: ${color}">
-                ${title}
+                ${renderTitle(c)}
               </div>
               <div class="list-description">
-                <div>
-                  ${c.description?.trim().length
-                    ? unsafeHTML(
-                      marked.parse(c.description, { async: false }),
-                    )
-                    : nothing}
-                </div>
+                <div>${renderDescription(c)}</div>
                 <div style="opacity: 0.55">
-                  ${c.uri && !c.resources
-                    ? html`
-                      <span class="with-icon">
-                        <i class="ph-fill ph-binoculars"></i>
-                        <span>Tracking the original <a href="${c
-                          .uri}">URI</a></span>
-                      </span>
-                    `
-                    : html`
-                      <span class="with-icon">
-                        <i class="ph-fill ph-code-simple"></i>
-                        <span>Custom code</span>
-                      </span>
-                    `}
+                  ${renderMeta(c)}
                 </div>
               </div>
             </div>
@@ -277,64 +392,57 @@ function _renderList(output, listEl) {
             <div class="grid-item__menu ${classMap({
               "grid-item__menu--active": c.enabled ?? true,
             })}">
-              <button
-                class="button--transparent"
-                title="${(c.enabled ?? true)
-                  ? c.kind === "prelude" ? "Disable" : "Dim"
-                  : c.kind === "prelude"
-                  ? "Enable"
-                  : "Light"}"
-                @click="${toggleFacetEnabled({ id: c.id })}"
+              ${renderMenu(c)}
+            </div>
+          </li>
+        `,
+      );
+    });
+
+  /** @param {Facet[]} items */
+  const renderVoxelItems = (items) =>
+    items.map((c) => {
+      const color = FacetCategory.color(c);
+      const hasDescription = !!c.description?.trim().length;
+
+      return keyed(
+        c.id,
+        html`
+          <li
+            class="voxel-item"
+            style="--grid-item-color: ${color}"
+            ?data-disabled="${!(c.enabled ?? true)}"
+            aria-describedby="voxel-overlay-${c.id}"
+          >
+            <div class="voxel-item__art">
+              <div class="voxel-item__sculpture" aria-hidden="true">
+                ${unsafeHTML(facetSculpture(c))}
+              </div>
+              <div
+                class="voxel-item__overlay"
+                id="voxel-overlay-${c.id}"
+                role="tooltip"
               >
-                <i class="${(c.enabled ?? true)
-                  ? c.kind === "prelude"
-                    ? "ph-fill ph-lightning"
-                    : "ph-fill ph-eye"
-                  : c.kind === "prelude"
-                  ? "ph-bold ph-lightning-slash"
-                  : "ph-bold ph-eye-slash"}"></i>
-              </button>
-              <hr />
-              <button
-                class="button--transparent"
-                title="More actions"
-                popovertarget="facet-menu-${c.id}"
-              >
-                <i class="ph-bold ph-dots-three-vertical"></i>
-              </button>
-              <div id="facet-menu-${c.id}" class="dropdown" popover>
-                <a
-                  class="with-icon"
-                  href="#"
-                  @click="${(/** @type {MouseEvent} */ e) => {
-                    e.preventDefault();
-                    if (!c.favourite) unfavouriteCollapsed.set(false);
-                    toggleFacetFavourite({ id: c.id })();
-                  }}"
-                >
-                  <i class="${c.favourite
-                    ? "ph-bold ph-star"
-                    : "ph-fill ph-star"}"></i>
-                  ${c.favourite ? "Unfavourite" : "Favourite"}
-                </a>
-                <a
-                  class="with-icon"
-                  href="create/?id=${encodeURIComponent(c.id)}"
-                >
-                  <i class="ph-fill ph-code-block"></i>
-                  Edit
-                </a>
-                <a
-                  class="with-icon"
-                  href="#"
-                  @click="${(/** @type {MouseEvent} */ e) => {
-                    e.preventDefault();
-                    deleteFacet({ id: c.id })();
-                  }}"
-                >
-                  <i class="ph-fill ph-skull"></i>
-                  Delete
-                </a>
+                ${hasDescription
+                  ? html`
+                    <div class="voxel-item__overlay-description">
+                      ${renderDescription(c)}
+                    </div>
+                  `
+                  : nothing}
+                <div class="voxel-item__overlay-meta">
+                  ${renderMeta(c)}
+                </div>
+              </div>
+            </div>
+            <div class="voxel-item__footer">
+              <div class="voxel-item__title" style="color: ${color}">
+                ${renderTitle(c)}
+              </div>
+              <div class="voxel-item__menu ${classMap({
+                "voxel-item__menu--active": c.enabled ?? true,
+              })}">
+                ${renderMenu(c)}
               </div>
             </div>
           </li>
@@ -344,31 +452,227 @@ function _renderList(output, listEl) {
 
   const collapsed = unfavouriteCollapsed.get() && favouriteCol.length > 0;
 
+  /** @param {Facet[]} items */
+  const renderGroup = (items) =>
+    voxel
+      ? html`
+        <ul class="voxel-grid" style="margin: 0">${renderVoxelItems(items)}</ul>
+      `
+      : html`
+        <ul class="grid" style="margin: 0">${renderItems(items)}</ul>
+      `;
+
+  /** @param {Facet[]} items */
+  const renderComposition = (items) => {
+    const { svg, aspect } = facetComposition(items);
+    if (!svg) return nothing;
+
+    const interfacesCount = items.filter((c) => c.kind !== "prelude").length;
+    const featuresCount = items.length - interfacesCount;
+    const disabledCount = items.filter((c) => c.enabled === false).length;
+    const facetMap = new Map(items.map((c) => [c.id, c]));
+    /** @type {string | null} */
+    let hoveredId = null;
+
+    /** @param {Facet} c */
+    const compositionTip = (c) => {
+      const color = FacetCategory.color(c);
+      const enabled = c.enabled ?? true;
+      const kind = c.kind === "prelude" ? "Feature" : "Interface";
+      const action = c.kind === "prelude"
+        ? enabled ? "disable" : "enable"
+        : enabled
+        ? "dim"
+        : "light";
+      const hint = c.kind === "prelude"
+        ? `Click to ${action}`
+        : `Click to open · Shift-click to ${action}`;
+      return html`
+        <div class="composition-view__tip-head">
+          <span class="composition-view__tip-kind" style="color: ${color}">
+            ${kind}
+          </span>
+          <span class="composition-view__tip-hint">${hint}</span>
+        </div>
+        <div class="composition-view__tip-title" style="color: ${color}">
+          ${c.name}
+        </div>
+        ${c.description?.trim().length
+          ? html`
+            <div class="composition-view__tip-description">
+              ${renderDescription(c)}
+            </div>
+          `
+          : nothing}
+        <div class="composition-view__tip-meta">
+          ${renderMeta(c)}
+        </div>
+      `;
+    };
+
+    /** @param {Element | null} canvas */
+    const clearCompositionHover = (canvas) => {
+      if (!canvas) return;
+      for (const poly of canvas.querySelectorAll("polygon.is-active")) {
+        poly.classList.remove("is-active");
+      }
+      canvas.classList.remove("is-highlighting");
+      hoveredId = null;
+      /** @type {HTMLElement | null} */
+      const tip = canvas.querySelector(".composition-view__tip");
+      if (tip) {
+        tip.hidden = true;
+        render(nothing, tip);
+      }
+    };
+
+    /** @param {Event} event */
+    const onCompositionMove = (event) => {
+      const canvas = /** @type {HTMLElement} */ (event.currentTarget);
+      const target = event.target instanceof Element
+        ? event.target.closest("polygon[data-facet]")
+        : null;
+      const id = target?.getAttribute("data-facet") ?? null;
+
+      if (id === hoveredId) return;
+
+      clearCompositionHover(canvas);
+      if (!id) return;
+      const facet = facetMap.get(id);
+      if (!facet) return;
+
+      hoveredId = id;
+      for (const poly of canvas.querySelectorAll("polygon[data-facet]")) {
+        if (poly.getAttribute("data-facet") === id) {
+          poly.classList.add("is-active");
+        }
+      }
+      canvas.classList.add("is-highlighting");
+
+      /** @type {HTMLElement | null} */
+      const tip = canvas.querySelector(".composition-view__tip");
+      if (tip) {
+        render(compositionTip(facet), tip);
+        tip.hidden = false;
+      }
+    };
+
+    /** @param {Event} event */
+    const onCompositionLeave = (event) => {
+      clearCompositionHover(/** @type {HTMLElement} */ (event.currentTarget));
+    };
+
+    /** @param {MouseEvent} event */
+    const onCompositionClick = (event) => {
+      const target = event.target instanceof Element
+        ? event.target.closest("polygon[data-facet]")
+        : null;
+      const id = target?.getAttribute("data-facet");
+      const facet = id ? facetMap.get(id) : undefined;
+      if (!facet) return;
+      clearCompositionHover(/** @type {HTMLElement} */ (event.currentTarget));
+
+      if (event.shiftKey || facet.kind === "prelude") {
+        toggleFacetEnabled({ id: facet.id })();
+        return;
+      }
+
+      const url = new URL(`l/?id=${facet.id}`, document.baseURI).href;
+      if (event.metaKey || event.ctrlKey) {
+        globalThis.open(url, "_blank", "noopener");
+      } else {
+        location.href = url;
+      }
+    };
+
+    return html`
+      <div class="composition-view">
+        <div
+          class="composition-view__canvas"
+          role="group"
+          aria-label="Interactive voxel terrain of ${items.length} facets"
+          @pointermove="${onCompositionMove}"
+          @pointerleave="${onCompositionLeave}"
+          @click="${onCompositionClick}"
+        >
+          <div
+            class="composition-view__stage"
+            style="aspect-ratio: ${aspect}; max-width: ${(aspect * 76)
+              .toFixed(1)}vh"
+          >
+            ${unsafeHTML(svg)}
+            <div class="composition-view__tip" hidden></div>
+          </div>
+        </div>
+        <div class="composition-view__legend">
+          ${interfacesCount
+            ? html`
+              <span class="composition-view__legend-item">
+                <span
+                  class="composition-view__swatch composition-view__swatch--interface"
+                ></span>
+                Interfaces
+                <span class="composition-view__count">${interfacesCount}</span>
+              </span>
+            `
+            : nothing}
+          ${featuresCount
+            ? html`
+              <span class="composition-view__legend-item">
+                <span
+                  class="composition-view__swatch composition-view__swatch--feature"
+                ></span>
+                Features
+                <span class="composition-view__count">${featuresCount}</span>
+              </span>
+            `
+            : nothing}
+          <span class="composition-view__legend-item">
+            <span
+              class="composition-view__swatch composition-view__swatch--neutral"
+            ></span>
+            Terrain
+          </span>
+          ${disabledCount
+            ? html`
+              <span class="composition-view__legend-item">
+                <span
+                  class="composition-view__swatch composition-view__swatch--ghost"
+                ></span>
+                Inactive
+                <span class="composition-view__count">${disabledCount}</span>
+              </span>
+            `
+            : nothing}
+        </div>
+      </div>
+    `;
+  };
+
   const h = col.length || filter !== "all"
     ? html`
-      ${filterBar} ${favouriteCol.length
-        ? html`
-          <ul class="grid" style="margin: 0">${renderItems(favouriteCol)}</ul>
-        `
-        : nothing} ${favouriteCol.length && unfavouriteCol.length
-        ? html`
-          <div class="grid-section-divider">
-            <button
-              title="${collapsed ? "Show all" : "Only show favourites"}"
-              @click="${() => unfavouriteCollapsed.set(!collapsed)}"
-            >
-              <i class="ph-fill ${collapsed
-                ? "ph-caret-circle-down"
-                : "ph-caret-circle-up"}"></i>
-            </button>
-            <hr class="hr--dashes" />
-          </div>
-        `
-        : nothing} ${unfavouriteCol.length && !collapsed
-        ? html`
-          <ul class="grid" style="margin: 0">${renderItems(unfavouriteCol)}</ul>
-        `
-        : nothing}
+      ${filterBar} ${composition
+        ? renderComposition(col)
+        : html`
+          ${favouriteCol.length ? renderGroup(favouriteCol) : nothing} ${favouriteCol
+            .length && unfavouriteCol.length
+            ? html`
+              <div class="grid-section-divider">
+                <button
+                  title="${collapsed ? "Show all" : "Only show favourites"}"
+                  @click="${() => unfavouriteCollapsed.set(!collapsed)}"
+                >
+                  <i class="ph-fill ${collapsed
+                    ? "ph-caret-circle-down"
+                    : "ph-caret-circle-up"}"></i>
+                </button>
+                <hr class="hr--dashes" />
+              </div>
+            `
+            : nothing} ${unfavouriteCol.length && !collapsed
+            ? renderGroup(unfavouriteCol)
+            : nothing}
+        `}
     `
     : html`
       ${filterBar} ${emptyFacetsList()}
