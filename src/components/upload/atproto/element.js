@@ -154,10 +154,9 @@ export async function createSource(_args) {
 ////////////////////////////////////////////
 
 /**
- * Uploader for the user's Atmosphere library Space. Files are encrypted with
- * the library key and stored as PDS blobs plus an audioFile record. The
- * actions run on the main thread so they can use the output element's OAuth
- * session and library key.
+ * Uploader for the user's Atmosphere library Space. Files are stored as PDS
+ * blobs plus an audioFile record. The actions run on the main thread so they
+ * can use the output element's OAuth session.
  *
  * @implements {UploadElement}
  */

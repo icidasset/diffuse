@@ -753,7 +753,7 @@ const CONNECT_CONFIGS = {
     fields: [],
 
     caption:
-      "Uses the Atmosphere account you're signed in to. Uploaded files are stored encrypted in your library Space.",
+      "Uses the Atmosphere account you're signed in to. Uploaded files are stored as PDS blobs in your library Space.",
 
     unavailable:
       "Your Atmosphere library is not ready. Unlock it or reconnect Atmosphere on the Setup sync page, then try again.",

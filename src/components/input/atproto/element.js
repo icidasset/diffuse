@@ -8,7 +8,6 @@ import {
   buildSpaceURI,
   getATProtoSpacesOutput,
   isOwnSpace,
-  mimeType,
   parseFileURI,
   parseSourceURI,
   SCHEME,
@@ -226,13 +225,8 @@ export async function resolve({ uri }) {
     if (!did || !space || file.space !== space) return undefined;
 
     const record = await out.getAudioFileRecord(file.rkey, file.repo);
-    const bytes = await out.getAudioFile(record.cid, record.epoch, file.repo);
-    const blob = new Blob(
-      [/** @type {BlobPart} */ (/** @type {unknown} */ (bytes))],
-      { type: mimeType(record.name) },
-    );
-
-    return { url: URL.createObjectURL(blob), expiresAt: Infinity };
+    const url = await out.getAudioFileURL(record.cid, file.repo);
+    return { url, expiresAt: Infinity };
   } catch {
     return undefined;
   }
@@ -243,9 +237,9 @@ export async function resolve({ uri }) {
 ////////////////////////////////////////////
 
 /**
- * Audio input for encrypted files stored in the user's Atmosphere library
- * Space. The actions run on the main thread so they can use the Atmosphere
- * output's OAuth session and library key.
+ * Audio input for files stored in the user's Atmosphere library Space. The
+ * actions run on the main thread so they can use the Atmosphere output's
+ * OAuth session.
  *
  * @implements {InputElement}
  */

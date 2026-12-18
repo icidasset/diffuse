@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "An encrypted audio file managed by the File Manager. The bytes are stored as a PDS blob, encrypted with the library's epoch key.",
+      "description": "An audio file managed by the File Manager. The bytes are stored as a PDS blob and streamed directly from the PDS.",
       "record": {
         "type": "object",
         "required": ["name", "blob", "createdAt"],
@@ -13,11 +13,10 @@
           "name": { "type": "string", "maxLength": 1024 },
           "mimeType": { "type": "string" },
           "size": { "type": "integer" },
-          "epoch": { "type": "string" },
           "blob": {
             "type": "blob",
-            "description": "Encrypted audio bytes (iv || AES-GCM ciphertext)",
-            "accept": ["application/octet-stream"]
+            "description": "Audio bytes",
+            "accept": ["audio/*", "application/octet-stream"]
           },
           "createdAt": { "type": "string", "format": "datetime" },
           "updatedAt": { "type": "string", "format": "datetime" }

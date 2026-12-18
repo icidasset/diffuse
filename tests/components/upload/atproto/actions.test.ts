@@ -51,7 +51,7 @@ describe("components/upload/atproto actions", () => {
         size: 3,
       };
       const recordCalls = [];
-      const audioCalls = [];
+      const urlCalls = [];
       element.getAudioFileRecord = async (rkey, repo) => {
         recordCalls.push({ rkey, repo });
         if (rkey === foreignRecord.rkey) return foreignRecord;
@@ -59,9 +59,9 @@ describe("components/upload/atproto actions", () => {
         if (!record) throw new Error("not found");
         return record;
       };
-      element.getAudioFile = async (cid, epoch, repo) => {
-        audioCalls.push({ cid, epoch, repo });
-        return new TextEncoder().encode("audio");
+      element.getAudioFileURL = async (cid, repo) => {
+        urlCalls.push({ cid, repo });
+        return `https://pds.example/xrpc/com.atproto.sync.getBlob?did=${repo}&cid=${cid}`;
       };
       element.deleteAudioFile = async (rkey) => {
         records.delete(rkey);
@@ -118,7 +118,7 @@ describe("components/upload/atproto actions", () => {
           track.uri === foreignUri
         ),
         recordCalls,
-        audioCalls,
+        urlCalls,
         recordsLeft: records.size,
       };
     });
@@ -147,9 +147,8 @@ describe("components/upload/atproto actions", () => {
       rkey: "foreign-rkey",
       repo: "did:plc:other",
     });
-    expect(result.audioCalls).toContainEqual({
+    expect(result.urlCalls).toContainEqual({
       cid: "foreign-cid",
-      epoch: undefined,
       repo: "did:plc:other",
     });
     expect(result.recordsLeft).toBe(0);

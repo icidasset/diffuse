@@ -2,6 +2,7 @@ import { describe, it } from "@std/testing/bdd";
 import { expect } from "@std/expect";
 
 import {
+  buildBlobURL,
   buildFileURI,
   buildSpaceURI,
   mimeType,
@@ -53,5 +54,13 @@ describe("common/atproto/files", () => {
     expect(mimeType("Track.MP3")).toBe("audio/mpeg");
     expect(mimeType("Track.flac")).toBe("audio/flac");
     expect(mimeType("Track.unknown")).toBe("application/octet-stream");
+  });
+
+  it("builds a public PDS blob URL for direct streaming", () => {
+    expect(
+      buildBlobURL("https://pds.example", { repo: DID, cid: "bafyblob" }),
+    ).toBe(
+      "https://pds.example/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aabc123&cid=bafyblob",
+    );
   });
 });

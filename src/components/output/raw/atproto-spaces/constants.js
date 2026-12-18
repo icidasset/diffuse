@@ -75,8 +75,8 @@ export const EPOCH_KEY = "self";
 export const HIDDEN_COLLECTION = "sh.diffuse.output.hidden";
 
 /**
- * Encrypted audio files uploaded by the File Manager. Stored in the library
- * Space as one record per file, with the audio bytes in a PDS blob.
+ * Audio files uploaded by the File Manager. Stored in the library Space as one
+ * record per file, with the audio bytes in a PDS blob.
  */
 export const AUDIO_FILE_COLLECTION = "sh.diffuse.output.audioFile";
 

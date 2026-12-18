@@ -135,7 +135,7 @@ export default {
       url: "components/input/atproto/element.js",
       title: "Atmosphere",
       desc:
-        "Encrypted audio files in the user's Atmosphere library Space. Lists audioFile records, uploads encrypted blobs, and resolves files to temporary Blob URLs.",
+        "Audio files in the user's Atmosphere library Space. Lists audioFile records, uploads PDS blobs, and resolves files to public Range-streamable blob URLs.",
     },
     {
       url: "components/input/dropbox/element.js",
@@ -436,7 +436,7 @@ export default {
       url: "components/upload/atproto/element.js",
       title: "Atmosphere",
       desc:
-        "Uploads encrypted audio files as PDS blobs plus audioFile records in the user's Atmosphere library Space.",
+        "Uploads audio files as PDS blobs plus audioFile records in the user's Atmosphere library Space.",
     },
     {
       url: "components/upload/dropbox/element.js",
