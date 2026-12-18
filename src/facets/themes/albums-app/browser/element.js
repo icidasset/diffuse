@@ -2419,7 +2419,9 @@ class Browser extends DiffuseElement {
           @click="${this.toggleQueuePanel}"
           title="${panel === "queue" ? `Close queue` : `Queue`}"
         >
-          <i class="ph-bold ${panel === "queue" ? `ph-x` : `ph-queue`}"></i>
+          <i class="ph-bold ${panel === "queue"
+            ? `ph-x`
+            : `ph-clock-counter-clockwise`}"></i>
         </button>
 
         <button
@@ -2429,9 +2431,7 @@ class Browser extends DiffuseElement {
           @click="${this.toggleHistoryPanel}"
           title="${panel === "history" ? `Close history` : `History`}"
         >
-          <i class="ph-bold ${panel === "history"
-            ? `ph-x`
-            : `ph-clock-counter-clockwise`}"></i>
+          <i class="ph-bold ${panel === "history" ? `ph-x` : `ph-queue`}"></i>
         </button>
 
         <button
