@@ -69,7 +69,6 @@ import {
   recordEpoch,
   RECOVERY_ITERATIONS,
   saveDevice,
-  saveLocalPasskeys,
   unwrapDek,
   unwrapForDevice,
   wrapDek,
@@ -1167,6 +1166,68 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   }
 
   /**
+   * Return a convenience-mode keyring with this device's local passkey entries
+   * merged in. Entries are only added for epochs the keyring already knows.
+   *
+   * @param {any} keyring
+   * @returns {any}
+   */
+  #withLocalPasskeys(keyring) {
+    let next = { ...keyring, mode: "convenience" };
+    if (this.#localPasskeys.length === 0) return next;
+
+    const known = new Set(allEpochs(keyring).map((epoch) => epoch.id));
+
+    for (const local of this.#localPasskeys) {
+      if (local?.kind !== "passkey" || typeof local.credentialId !== "string") {
+        continue;
+      }
+
+      const epochId = local.epoch ?? DEFAULT_EPOCH;
+      if (!known.has(epochId)) continue;
+
+      const epoch = allEpochs(next).find((item) => item.id === epochId);
+      if (
+        epoch?.entries?.some((entry) =>
+          entry?.kind === "passkey" &&
+          entry.credentialId === local.credentialId
+        )
+      ) {
+        continue;
+      }
+
+      const entry = { ...local };
+      delete entry.epoch;
+      next = addEntryToEpoch(next, epochId, entry);
+    }
+
+    return next;
+  }
+
+  /**
+   * Switch a PQ-strict keyring to convenience mode and copy local passkey
+   * entries into the Space keyring. Local entries are cleared only after the
+   * keyring write succeeds.
+   *
+   * @returns {Promise<void>}
+   */
+  async #migratePasskeysToKeyring() {
+    const keyring = this.#keyring;
+    if (!keyring) return;
+
+    const hasLocal = this.#localPasskeys.length > 0;
+    if (keyring.mode === "convenience" && !hasLocal) return;
+
+    await this.#writeKeyring(this.#withLocalPasskeys(keyring));
+
+    if (!hasLocal) return;
+
+    this.#localPasskeys = [];
+    const did = this.#did.value;
+    if (did) await clearLocalPasskeys(did).catch(() => {});
+  }
+
+  /**
    * Read and cache the keyring record. The keyring is plaintext and is needed
    * before the DEK is available.
    *
@@ -1290,6 +1351,17 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       method,
     };
     this.#problem.value = null;
+
+    // Existing libraries were created in PQ-strict mode. Move the keyring to
+    // convenience mode on the first unlock and copy this device's local
+    // passkey entries into the Space keyring. Best effort: if the write
+    // fails, local entries stay put and the next unlock retries.
+    await this.#migratePasskeysToKeyring().catch((err) => {
+      console.warn(
+        "ATProto Spaces: could not migrate keyring to convenience mode",
+        err,
+      );
+    });
   }
 
   /**
@@ -3535,10 +3607,13 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     };
 
     const keyring = existing
-      ? rotateKeyring(existing, [recoveryEntry], epochId)
+      ? {
+        ...rotateKeyring(existing, [recoveryEntry], epochId),
+        mode: "convenience",
+      }
       : {
         v: 2,
-        mode: "pq-strict",
+        mode: "convenience",
         prfSalt: base64url.encode(newSalt()),
         state: "active",
         currentEpoch: epochId,
@@ -3854,7 +3929,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     const keyring = {
       v: 2,
-      mode: "pq-strict",
+      mode: "convenience",
       prfSalt: base64url.encode(prfSalt),
       state: "migrating",
       currentEpoch: epoch,
@@ -3914,7 +3989,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     this.#dekBytes = dekBytes;
     this.#encryption.value = {
       state: "migrating",
-      mode: "pq-strict",
+      mode: this.#mode(),
       progress: { done: 0, total: 1 },
     };
 
@@ -4220,20 +4295,20 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       }),
     );
 
-    if (this.#keyring.mode === "convenience") {
-      let keyring = this.#keyring;
+    // Passkey wraps live in the Space keyring so the same passkey can unlock
+    // the library on another device. This also migrates any older PQ-strict
+    // local entries still on this device.
+    let keyring = this.#withLocalPasskeys(this.#keyring);
 
-      for (const { epochId, entry } of perEpoch) {
-        keyring = addEntryToEpoch(keyring, epochId, entry);
-      }
+    for (const { epochId, entry } of perEpoch) {
+      keyring = addEntryToEpoch(keyring, epochId, entry);
+    }
 
-      await this.#writeKeyring(keyring);
-    } else {
-      this.#localPasskeys = [
-        ...this.#localPasskeys,
-        ...perEpoch.map(({ epochId, entry }) => ({ ...entry, epoch: epochId })),
-      ];
-      await saveLocalPasskeys(did, this.#localPasskeys);
+    await this.#writeKeyring(keyring);
+
+    if (this.#localPasskeys.length > 0) {
+      this.#localPasskeys = [];
+      await clearLocalPasskeys(did).catch(() => {});
     }
 
     // Load the settings keyring and try this device's wrap before adding the

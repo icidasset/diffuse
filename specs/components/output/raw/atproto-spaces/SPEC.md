@@ -49,7 +49,7 @@ published to the whole network.
 | One space or many? | **Two per account**: the library at `at:space/{did}/sh.diffuse.output.library/self`, and a private settings Space at `at:space/{did}/sh.diffuse.output.settings/self`. The settings Space is always personal and is never shared. |
 | One record or a blob per collection? | **Hybrid.** Facets, settings and collaborations are one record per item. Tracks are one CBOR blob per URI scheme (`trackBundle`); playlist items are one CBOR blob per playlist (`playlistItemBundle`). This keeps large libraries to a handful of writes and avoids PDS rate limits. |
 | Which SDK? | **atcute**, using `@atcute/client` + the space lexicons from `@atcute/atproto` v5. Do *not* use `@atcute/space` directly for CRUD; it is a primitives package. The official `@atproto/lex-space` is a valid alternative but would add a second OAuth/identity stack. See [SDK choice](#sdk-choice). |
-| Encryption? | **Mandatory.** A non-extractable device key in IndexedDB wraps the data keys, so reloads never prompt; a 256-bit recovery code is the cross-device path; passkeys are optional. **Post-quantum-strict** symmetric wrapping. Field-level encryption of `tracks.uri`; settings values are encrypted with a separate settings-Space DEK. Library keyrings are epoch-aware (`v: 2`) with per-epoch unlock and epoch-tagged envelopes. Scrobbler sessions sync through the private settings Space, never through a shared library key. There is no way to turn encryption off. Audio file blobs are the exception: they are stored unencrypted so they can be range-streamed directly from the PDS. See [Encryption and secrets](#encryption-and-secrets). |
+| Encryption? | **Mandatory.** A non-extractable device key in IndexedDB wraps the data keys, so reloads never prompt; a 256-bit recovery code is the cross-device path; passkeys are optional. Library keyrings default to **convenience** mode (passkey wraps stored in the Space so synced passkeys unlock on new devices); PQ-strict mode remains supported in the format. Symmetric wrapping only. Field-level encryption of `tracks.uri`; settings values are encrypted with a separate settings-Space DEK. Library keyrings are epoch-aware (`v: 2`) with per-epoch unlock and epoch-tagged envelopes. Scrobbler sessions sync through the private settings Space, never through a shared library key. There is no way to turn encryption off. Audio file blobs are the exception: they are stored unencrypted so they can be range-streamed directly from the PDS. See [Encryption and secrets](#encryption-and-secrets). |
 | Shared libraries? | **Phase 2.** Start with a plain memberspace; use Atmosphere Groups (`org.atgrp.*`) when a group identity, roles, invites, and moderation are needed. Encryption uses per-epoch group keys with per-member wraps ([details](#shared-libraries-and-epochs-2a)). |
 | Offline? | **Local-first.** The library collections read from an IndexedDB wrapper and settings read from a per-account local store; both sync when the relevant Space is online and unlocked. |
 
@@ -941,8 +941,9 @@ The keyring is a normal, **unencrypted** record at `sh.diffuse.output.keyring`
 with rkey `self`. It must be readable before the DEK is unlocked. It contains
 only wrapped keys and public KDF parameters, so it is safe to store in the
 space (the PDS learns that encryption is on and which credential ids exist, but
-not the DEK). In PQ-strict mode it holds only the recovery/passphrase wraps;
-passkey wraps live in local device storage.
+not the DEK). In convenience mode (the default) it also holds passkey wraps so
+a synced passkey works on a new device immediately. In PQ-strict mode it holds
+only the recovery/passphrase wraps; passkey wraps live in local device storage.
 
 ```json
 {
@@ -965,8 +966,8 @@ passkey wraps live in local device storage.
           "mode": {
             "type": "string",
             "enum": ["pq-strict", "convenience"],
-            "default": "pq-strict",
-            "description": "pq-strict keeps passkey wraps device-local; convenience stores them in the space keyring"
+            "default": "convenience",
+            "description": "convenience stores passkey wraps in the space keyring so synced passkeys work on new devices; pq-strict keeps them device-local"
           },
           "prfSalt": {
             "type": "string",
@@ -1068,13 +1069,16 @@ A newly enabled personal library writes `v: 2` with `currentEpoch: "v1"` and
 keeps writing untagged envelopes, so older clients can still read it. Epoch
 tagging begins with the first stop-sharing rotation.
 
-**Device + recovery (default).** Every enable generates a non-extractable
-device key in IndexedDB and wraps each epoch key with it; reloads unlock with no
-prompt. The space keyring contains only `recovery` and optional `passphrase`
-entries, so a new device needs the recovery code once and then enrols its own
-device key. Passkeys are an optional extra local unlock method, not the primary
-factor. **Convenience mode** (passkey entries in the space keyring) remains
-supported by the format but is not offered by the UI.
+**Device + recovery + passkey (default).** Every enable generates a
+non-extractable device key in IndexedDB and wraps each epoch key with it;
+reloads unlock with no prompt. The space keyring contains the `recovery` entry
+(and optional `passphrase` entries), plus any `passkey` entries added while in
+**convenience** mode (the default), so a synced passkey works on a new device
+immediately. **PQ-strict mode** remains supported by the format: it keeps
+passkey wraps device-local, so a new device needs the recovery code once and
+then enrols its own device key. Existing PQ-strict keyrings are migrated to
+convenience mode on their next unlock, copying any device-local passkey entries
+into the space keyring.
 
 #### Enable flow (one action)
 
@@ -1107,9 +1111,9 @@ supported by the format but is not offered by the UI.
 2. Default button: **Use passkey**. Call `navigator.credentials.get` with the
    keyring's `prfSalt`, `userVerification: "required"`, and no
    `allowCredentials` so the platform offers discoverable passkeys. In
-   convenience mode this works on a new device with a synced passkey; in
-   PQ-strict mode a new device starts with the recovery code and then enrols a
-   local passkey. Optionally use conditional mediation
+   convenience mode (the default) this works on a new device with a synced
+   passkey; in PQ-strict mode a new device starts with the recovery code and
+   then enrols a local passkey. Optionally use conditional mediation
    (`mediation: "conditional"`) so the platform shows passkeys in the browser's
    autofill UI, but keep a visible button as the fallback.
 3. Match the returned credential id to a keyring entry or a local (PQ-strict)
@@ -1119,9 +1123,9 @@ supported by the format but is not offered by the UI.
    and offer the recovery code. Do not silently derive a different key.
 5. Secondary button: **Use recovery code** (and, if offered, **Use
    passphrase**). Derive the KEK from the code/passphrase, unwrap the DEK, and
-   enrol this device's passkey by wrapping the same DEK. In PQ-strict mode this
-   local entry is the normal path; in convenience mode it can also be added to
-   the space keyring.
+   enrol this device's passkey by wrapping the same DEK. In convenience mode
+   (the default) the entry is added to the space keyring; in PQ-strict mode it
+   is stored locally.
 6. Keep the DEK in memory for this session. The non-extractable device key also
    wraps it in IndexedDB, so a normal reload unlocks without a prompt; `lock()`
    drops the in-memory copy.
@@ -1484,8 +1488,10 @@ Rules:
 - The passkey PRF is treated as a **256-bit symmetric secret**. WebAuthn PRF is
   normally implemented with a symmetric `hmac-secret` stored by the
   authenticator, which is PQ-safe. Verify this for the authenticators you
-  support. If an authenticator derives PRF from an asymmetric credential, or if
-  you do not want to rely on that assumption, use **PQ-strict mode**: keep
+  support. **Convenience mode** (the default) stores passkey wraps in the space
+  keyring so synced passkeys work on new devices; this relies on the symmetric
+  PRF assumption. If an authenticator derives PRF from an asymmetric credential,
+  or if you do not want to rely on that assumption, use **PQ-strict mode**: keep
   passkey-wrapped entries device-local and store only the 256-bit recovery (and
   optional high-entropy passphrase) entry in the space keyring. A new device
   then needs the recovery code once before it can enrol a local passkey. Do not
@@ -1731,9 +1737,9 @@ failures.
 5. Scrobbler sessions sync as settings. Surface the trade-off in the UI: their
    `value` is plaintext to the PDS unless encryption is enabled.
 6. Encryption is implemented: keyring + PRF passkey + 256-bit recovery code,
-   PQ-strict by default, field-level `tracks.uri`/`settings.value`, bundle blobs
-   for tracks/playlist items. Follow-ups: passphrase fallback, DEK caching,
-   whole-record profile.
+   convenience mode by default (PQ-strict still supported and migrated),
+   field-level `tracks.uri`/`settings.value`, bundle blobs for tracks/playlist
+   items. Follow-ups: passphrase fallback, DEK caching, whole-record profile.
 
 ## Open questions
 

@@ -18,8 +18,8 @@
           "mode": {
             "type": "string",
             "enum": ["pq-strict", "convenience"],
-            "default": "pq-strict",
-            "description": "pq-strict keeps passkey wraps device-local; convenience stores them in the space keyring"
+            "default": "convenience",
+            "description": "convenience stores passkey wraps in the space keyring so synced passkeys work on new devices; pq-strict keeps them device-local"
           },
           "prfSalt": {
             "type": "string",

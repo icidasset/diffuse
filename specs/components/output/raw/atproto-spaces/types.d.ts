@@ -21,11 +21,11 @@ export type ATProtoSpacesEncryptionMethod =
 /**
  * Key-wrapping mode.
  *
- * `pq-strict` keeps passkey-wrapped copies of the data key in local device
- * storage, so the space keyring contains only symmetric recovery/passphrase
- * wraps. `convenience` also stores passkey wraps in the space keyring so a
+ * `convenience` (the default) stores passkey wraps in the space keyring so a
  * synced passkey works on a new device immediately; it relies on the PRF being
- * a symmetric secret and is not the post-quantum-safe default.
+ * a symmetric secret. `pq-strict` keeps passkey-wrapped copies of the data key
+ * in local device storage, so the space keyring contains only symmetric
+ * recovery/passphrase wraps.
  */
 export type ATProtoSpacesEncryptionMode = "pq-strict" | "convenience";
 
