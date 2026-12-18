@@ -25,8 +25,8 @@ const icons = {
 };
 
 const recommended = new Set([
+  "facets/connect/atproto/index.tile",
   "facets/connect/dropbox/index.tile",
-  "facets/connect/firkin/index.tile",
   "facets/connect/local/index.tile",
   "facets/connect/s3/index.tile",
   "facets/connect/opensubsonic/index.tile",
