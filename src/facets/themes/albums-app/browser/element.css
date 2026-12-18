@@ -463,14 +463,7 @@ a.da-titlebar__btn {
 }
 
 .da-mini__art-loading i {
-  animation: da-mini-spin 1.6s linear infinite;
   font-size: 1.25rem;
-}
-
-@keyframes da-mini-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .da-mini__art img {

@@ -2617,7 +2617,7 @@ class Browser extends DiffuseElement {
             ${isLoading
               ? html`
                 <div class="da-mini__art-loading" title="Loading ...">
-                  <i class="ph-bold ph-spinner-gap"></i>
+                  <i class="ph-bold ph-spinner-gap animate-spin"></i>
                 </div>
               `
               : nothing}
