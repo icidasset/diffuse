@@ -298,6 +298,76 @@ this.#renderIfWindowChanged();
     this.$queue.value?.shift();
   }
 
+  /** @param {KeyboardEvent} event */
+  #onTableKeyDown = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+    const tracks = this.$provider.value?.tracks().scoped ?? [];
+    if (tracks.length === 0) return;
+
+    if (event.key === `Enter`) {
+      const highlighted = this.$highlightedTrack.value;
+      const track = (highlighted
+        ? tracks.find((t) => t.id === highlighted)
+        : undefined) ?? this.#selectedTracks()[0];
+      if (!track) return;
+      event.preventDefault();
+      this.playTrack(track);
+      return;
+    }
+
+    if (event.key !== `ArrowUp` && event.key !== `ArrowDown`) return;
+    event.preventDefault();
+
+    const current = this.$highlightedTrack.value;
+    const currentIdx = current
+      ? tracks.findIndex((t) => t.id === current)
+      : -1;
+    const direction = event.key === `ArrowUp` ? -1 : 1;
+    const nextIdx = currentIdx === -1
+      ? (direction < 0 ? tracks.length - 1 : 0)
+      : Math.max(0, Math.min(tracks.length - 1, currentIdx + direction));
+    const next = tracks[nextIdx];
+    if (!next) return;
+
+    if (event.shiftKey) {
+      const anchorIdx = this.#anchorTrackId !== null
+        ? tracks.findIndex((t) => t.id === this.#anchorTrackId)
+        : -1;
+      if (anchorIdx === -1) {
+        this.#anchorTrackId = next.id;
+        this.$highlightedTracks.value = new Set([next.id]);
+      } else {
+        const from = Math.min(anchorIdx, nextIdx);
+        const to = Math.max(anchorIdx, nextIdx);
+        this.$highlightedTracks.value = new Set(
+          tracks.slice(from, to + 1).map((t) => t.id),
+        );
+      }
+      this.$highlightedTrack.value = next.id;
+    } else {
+      this.#anchorTrackId = next.id;
+      this.$highlightedTracks.value = new Set([next.id]);
+      this.$highlightedTrack.value = next.id;
+    }
+
+    const panel = this.root().querySelector(`.sunken-panel`);
+    if (panel) {
+      const flatIdx = this.#flatItems.length > 0
+        ? this.#flatItems.findIndex(
+          (item) => item.type === "track" && item.track.id === next.id,
+        )
+        : nextIdx;
+      const rowTop = (flatIdx < 0 ? nextIdx : flatIdx) * ROW_HEIGHT;
+      const rowBottom = rowTop + ROW_HEIGHT;
+      if (rowTop < panel.scrollTop) {
+        panel.scrollTop = rowTop;
+      } else if (rowBottom > panel.scrollTop + panel.clientHeight) {
+        panel.scrollTop = rowBottom - panel.clientHeight;
+      }
+    }
+  };
+
   setSearchTerm = () => {
     /** @type {HTMLInputElement | null} */
     const input = this.root().querySelector("#search-input");
@@ -718,38 +788,7 @@ this.#renderIfWindowChanged();
       <div
         class="sunken-panel"
         tabindex="0"
-        @keydown="${(/** @type {KeyboardEvent} */ e) => {
-          if (e.key !== `ArrowUp` && e.key !== `ArrowDown`) return;
-          e.preventDefault();
-          const allTracks = this.$provider.value?.tracks().scoped ?? [];
-          if (allTracks.length === 0) return;
-          const current = this.$highlightedTrack.value;
-          const currentIdx = current
-            ? allTracks.findIndex((t) => t.id === current)
-            : -1;
-          const nextIdx = e.key === `ArrowUp`
-            ? Math.max(0, currentIdx - 1)
-            : Math.min(allTracks.length - 1, currentIdx + 1);
-          const next = allTracks[nextIdx];
-          this.#anchorTrackId = next.id;
-          this.$highlightedTracks.value = new Set([next.id]);
-          this.$highlightedTrack.value = next.id;
-          const panel = this.root().querySelector(`.sunken-panel`);
-          if (panel) {
-            const flatIdx = this.#flatItems.length > 0
-              ? this.#flatItems.findIndex(
-                  (item) => item.type === "track" && item.track.id === next.id,
-                )
-              : nextIdx;
-            const rowTop = (flatIdx < 0 ? nextIdx : flatIdx) * ROW_HEIGHT;
-            const rowBottom = rowTop + ROW_HEIGHT;
-            if (rowTop < panel.scrollTop) {
-              panel.scrollTop = rowTop;
-            } else if (rowBottom > panel.scrollTop + panel.clientHeight) {
-              panel.scrollTop = rowBottom - panel.clientHeight;
-            }
-          }
-        }}"
+        @keydown="${this.#onTableKeyDown}"
       >
         <table class="virtual-header">
           <thead>
@@ -818,6 +857,10 @@ this.#renderIfWindowChanged();
                     <tr
                       class="${highlightedTracks.has(track.id) ? `highlighted` : ``}"
                       @click="${(/** @type {MouseEvent} */ e) => {
+                        const panel = this.root().querySelector(`.sunken-panel`);
+                        if (panel instanceof HTMLElement) {
+                          panel.focus({ preventScroll: true });
+                        }
                         const idx = tracks.findIndex(
                           (t) => t.id === track.id,
                         );

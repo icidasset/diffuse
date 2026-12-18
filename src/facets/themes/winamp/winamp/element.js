@@ -670,6 +670,23 @@ class WinampElement extends DiffuseElement {
     // winamp-active press feedback + window focus via event delegation
     this.root().addEventListener("pointerdown", (e) => {
       if (!(e.target instanceof HTMLElement)) return;
+
+      // Drag handlers preventDefault() on mousedown, which leaves focus on
+      // whatever control was focused before clicking Winamp. Release that
+      // focus so keyboard shortcuts act on the clicked Winamp window.
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement) {
+        active = active.shadowRoot.activeElement;
+      }
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !this.root().contains(active)
+      ) {
+        active.blur();
+      }
+
       // Window focus
       const win = e.target.closest(
         "#main-window, #equalizer-window, #playlist-window, #playlist-window-shade, #milkdrop-window",
@@ -700,12 +717,44 @@ class WinampElement extends DiffuseElement {
     };
     document.addEventListener("mousedown", this.#onMouseDownFocus);
 
-    // Delete selected playlist tracks via keyboard
+    // Playlist keyboard navigation
     this.#onKeyDown = (e) => {
       if (!this.#isWinampFocused) return;
       if (this.#focusedWindow.value !== "playlist") return;
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
-      this.#removeTrack();
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      // Don't hijack keys while focus is on an unrelated element outside the
+      // Winamp shadow tree (e.g. after tabbing away from the playlist).
+      const active = document.activeElement;
+      if (
+        active !== null &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !e.composedPath().includes(this)
+      ) {
+        return;
+      }
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        this.#removeTrack();
+        return;
+      }
+
+      if (!this.#playlistOpen.value || this.#playlistShade.value) return;
+
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        this.#movePlaylistSelection(e.key === "ArrowUp" ? -1 : 1, e.shiftKey);
+        return;
+      }
+
+      if (e.key === "Enter") {
+        const idx = this.#selectedIndex.value;
+        if (idx === null || !this.#selectedIndices.value.has(idx)) return;
+        e.preventDefault();
+        this.#playTrack(idx);
+      }
     };
 
     document.addEventListener("keydown", this.#onKeyDown);
@@ -1808,6 +1857,73 @@ class WinampElement extends DiffuseElement {
     } else {
       this.#anchorIdx = idx;
       this.#selectedIndices.value = new Set([idx]);
+    }
+  };
+
+  /**
+   * @param {number} delta
+   * @param {boolean} extend
+   */
+  #movePlaylistSelection = (delta, extend) => {
+    const total = this.#allItems().length;
+    if (total === 0) return;
+
+    const selectedIndices = this.#selectedIndices.value;
+    let currentIndex = -1;
+    if (selectedIndices.size > 0) {
+      const active = this.#selectedIndex.value;
+      currentIndex = active !== null && selectedIndices.has(active)
+        ? active
+        : delta > 0
+        ? Math.min(...selectedIndices)
+        : Math.max(...selectedIndices);
+      if (currentIndex < 0 || currentIndex >= total) {
+        currentIndex = -1;
+      }
+    }
+
+    const nextIndex = currentIndex === -1
+      ? (delta < 0 ? total - 1 : 0)
+      : Math.max(0, Math.min(total - 1, currentIndex + delta));
+
+    if (extend) {
+      let anchor = this.#anchorIdx;
+      if (anchor === null || anchor < 0 || anchor >= total) {
+        anchor = currentIndex === -1 ? nextIndex : currentIndex;
+        this.#anchorIdx = anchor;
+      }
+      const from = Math.min(anchor, nextIndex);
+      const to = Math.max(anchor, nextIndex);
+      const range = new Set();
+      for (let i = from; i <= to; i++) range.add(i);
+      this.#selectedIndices.value = range;
+      this.#selectedIndex.value = nextIndex;
+    } else {
+      this.#selectTrack(nextIndex);
+    }
+
+    this.#scrollPlaylistRowIntoView(nextIndex);
+  };
+
+  /** @param {number} idx */
+  #scrollPlaylistRowIntoView = (idx) => {
+    const container = this.root().querySelector(".playlist-middle-center");
+    const cell = this.root().querySelector(
+      `.playlist-track-titles .track-cell:nth-child(${idx + 1})`,
+    );
+    if (
+      !(container instanceof HTMLElement) ||
+      !(cell instanceof HTMLElement)
+    ) {
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    if (cellRect.top < containerRect.top) {
+      container.scrollTop -= containerRect.top - cellRect.top;
+    } else if (cellRect.bottom > containerRect.bottom) {
+      container.scrollTop += cellRect.bottom - containerRect.bottom;
     }
   };
 

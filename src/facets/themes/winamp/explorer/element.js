@@ -317,6 +317,8 @@ class ExplorerElement extends DiffuseElement {
     }
 
     this.#navigate(node.key);
+    const pane = this.root().querySelector(".contents-pane");
+    if (pane instanceof HTMLElement) pane.focus({ preventScroll: true });
   };
 
   /**
@@ -442,6 +444,236 @@ class ExplorerElement extends DiffuseElement {
   }
 
   /**
+   * @param {ExplorerNode[]} nodes
+   * @param {Element} target
+   */
+  #contentsIndex(nodes, target) {
+    const holder = target.closest("[data-node-index]");
+    if (holder instanceof HTMLElement) {
+      const index = Number(holder.dataset.nodeIndex);
+      if (Number.isInteger(index) && index >= 0 && index < nodes.length) {
+        return index;
+      }
+    }
+
+    return nodes.findIndex((node) => node.key === this.$selectedKey.value);
+  }
+
+  /**
+   * @param {KeyboardEvent} event
+   * @param {Element} target
+   */
+  #handleContentsKeyDown(event, target) {
+    const nodes = this.#currentNode().children;
+    if (nodes.length === 0) return;
+
+    if (event.key === "Enter") {
+      const index = this.#contentsIndex(nodes, target);
+      const node = index === -1 ? null : nodes[index];
+      if (!node) return;
+      event.preventDefault();
+      this.$selectedKey.value = node.key;
+      this.#activate(node);
+      return;
+    }
+
+    const isList = this.$view.value === "list";
+    const isVertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+    const isHorizontal = event.key === "ArrowLeft" ||
+      event.key === "ArrowRight";
+    if (!isVertical && !(isHorizontal && !isList)) return;
+
+    const currentIndex = this.#contentsIndex(nodes, target);
+    let nextIndex = currentIndex;
+
+    if (currentIndex === -1) {
+      nextIndex = event.key === "ArrowUp" || event.key === "ArrowLeft"
+        ? nodes.length - 1
+        : 0;
+    } else if (isList) {
+      const direction = event.key === "ArrowUp" ? -1 : 1;
+      nextIndex = Math.max(
+        0,
+        Math.min(nodes.length - 1, currentIndex + direction),
+      );
+    } else {
+      const items = [
+        ...this.root().querySelectorAll(
+          ".contents-pane .icon-grid .icon-item",
+        ),
+      ].filter((el) => el instanceof HTMLElement);
+
+      if (items.length !== nodes.length) {
+        const direction = event.key === "ArrowLeft"
+          ? -1
+          : event.key === "ArrowRight"
+          ? 1
+          : event.key === "ArrowUp"
+          ? -1
+          : 1;
+        nextIndex = Math.max(
+          0,
+          Math.min(nodes.length - 1, currentIndex + direction),
+        );
+      } else {
+        /** @type {number[][]} */
+        const rows = [];
+        /** @type {number | null} */
+        let rowTop = null;
+        items.forEach((item, index) => {
+          const top = item.offsetTop;
+          if (rowTop === null || top !== rowTop) {
+            rows.push([]);
+            rowTop = top;
+          }
+          rows[rows.length - 1].push(index);
+        });
+
+        const rowIndex = rows.findIndex((row) => row.includes(currentIndex));
+        const colIndex = rowIndex === -1
+          ? 0
+          : rows[rowIndex].indexOf(currentIndex);
+
+        switch (event.key) {
+          case "ArrowRight":
+            nextIndex = Math.min(nodes.length - 1, currentIndex + 1);
+            break;
+          case "ArrowLeft":
+            nextIndex = Math.max(0, currentIndex - 1);
+            break;
+          case "ArrowDown": {
+            const nextRow = rowIndex === -1 ? undefined : rows[rowIndex + 1];
+            if (nextRow) {
+              nextIndex = nextRow[Math.min(colIndex, nextRow.length - 1)];
+            }
+            break;
+          }
+          case "ArrowUp": {
+            const prevRow = rowIndex === -1 ? undefined : rows[rowIndex - 1];
+            if (prevRow) {
+              nextIndex = prevRow[Math.min(colIndex, prevRow.length - 1)];
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    const nextNode = nodes[nextIndex];
+    if (!nextNode) return;
+
+    event.preventDefault();
+    this.$selectedKey.value = nextNode.key;
+    const nextEl = this.root().querySelector(
+      `.contents-pane [data-node-index="${nextIndex}"]`,
+    );
+    if (nextEl instanceof HTMLElement) nextEl.focus();
+  }
+
+  #visibleTreeNodes() {
+    const tree = this.#tree();
+    const expanded = this.$expanded.value;
+
+    /** @type {ExplorerNode[]} */
+    const nodes = [];
+
+    /** @param {ExplorerNode} node */
+    const walk = (node) => {
+      nodes.push(node);
+      if (!expanded.has(node.key)) return;
+      for (const child of node.children) {
+        if (child.kind !== "track") walk(child);
+      }
+    };
+
+    walk(tree.root);
+    return nodes;
+  }
+
+  /** @param {string} key */
+  #focusTreeNode(key) {
+    const anchors = this.root().querySelectorAll(".folders-pane a");
+    for (const anchor of anchors) {
+      if (
+        anchor instanceof HTMLAnchorElement &&
+        anchor.dataset.treeKey === key
+      ) {
+        anchor.focus();
+        return;
+      }
+    }
+  }
+
+  /**
+   * @param {KeyboardEvent} event
+   * @param {Element} target
+   */
+  #handleTreeKeyDown(event, target) {
+    if (
+      event.key !== "ArrowUp" && event.key !== "ArrowDown" &&
+      event.key !== "ArrowLeft" && event.key !== "ArrowRight"
+    ) {
+      return;
+    }
+
+    const anchor = target.closest("a");
+    if (!(anchor instanceof HTMLAnchorElement)) return;
+    const key = anchor.dataset.treeKey;
+    if (!key) return;
+
+    const tree = this.#tree();
+    const node = tree.index.get(key);
+    if (!node) return;
+
+    const folders = node.children.filter((child) => child.kind !== "track");
+    const expanded = this.$expanded.value;
+
+    if (event.key === "ArrowRight") {
+      if (folders.length === 0) return;
+      event.preventDefault();
+      if (!expanded.has(node.key)) {
+        this.$expanded.value = new Set([...expanded, node.key]);
+      } else {
+        const first = folders[0];
+        this.#navigate(first.key);
+        this.#focusTreeNode(first.key);
+      }
+      return;
+    }
+
+    if (event.key === "ArrowLeft") {
+      if (folders.length > 0 && expanded.has(node.key)) {
+        event.preventDefault();
+        const next = new Set(expanded);
+        next.delete(node.key);
+        this.$expanded.value = next;
+        return;
+      }
+      if (node.parentKey) {
+        event.preventDefault();
+        this.#navigate(node.parentKey);
+        this.#focusTreeNode(node.parentKey);
+      }
+      return;
+    }
+
+    const visible = this.#visibleTreeNodes();
+    const currentIndex = visible.findIndex((item) => item.key === node.key);
+    if (currentIndex === -1) return;
+    const direction = event.key === "ArrowUp" ? -1 : 1;
+    const nextIndex = Math.max(
+      0,
+      Math.min(visible.length - 1, currentIndex + direction),
+    );
+    const nextNode = visible[nextIndex];
+    if (!nextNode) return;
+
+    event.preventDefault();
+    this.#navigate(nextNode.key);
+    this.#focusTreeNode(nextNode.key);
+  }
+
+  /**
    * @param {string} label
    */
   #toggleMenu(label) {
@@ -551,6 +783,21 @@ class ExplorerElement extends DiffuseElement {
     if (event.altKey && event.key === "ArrowUp") {
       event.preventDefault();
       this.up();
+      return;
+    }
+
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    if (target.closest(".contents-pane")) {
+      this.#handleContentsKeyDown(event, target);
+      return;
+    }
+
+    if (target.closest(".folders-pane")) {
+      this.#handleTreeKeyDown(event, target);
     }
   };
 
@@ -604,7 +851,7 @@ class ExplorerElement extends DiffuseElement {
             @keydown="${this.#onSplitterKeyDown}"
           ></div>
 
-          <div class="contents-pane sunken-panel">
+          <div class="contents-pane sunken-panel" tabindex="-1">
             ${
       this.#isLoading() && children.length === 0
         ? tag`<div class="empty-folder">Loading collection…</div>`
@@ -857,6 +1104,7 @@ class ExplorerElement extends DiffuseElement {
           href="#"
           class="${isCurrent ? "current" : ""}"
           title="${node.label}"
+          data-tree-key="${node.key}"
           @click="${(/** @type {MouseEvent} */ event) => {
             event.preventDefault();
             this.#navigate(node.key);
@@ -896,24 +1144,28 @@ class ExplorerElement extends DiffuseElement {
 
     return html`
       <div class="icon-grid">
-        ${nodes.map((node) =>
-          html`
+        ${nodes.map((node, index) => {
+          const isSelected = node.key === selected;
+          const tabindex = isSelected || (!selected && index === 0) ? 0 : -1;
+          return html`
             <button
-              class="icon-item ${node.key === selected ? "selected" : ""}"
+              class="icon-item ${isSelected ? "selected" : ""}"
               title="${nodeTooltip(node)}"
-              @click="${() => (this.$selectedKey.value = node.key)}"
-              @dblclick="${() => this.#activate(node)}"
-              @keydown="${(/** @type {KeyboardEvent} */ event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                this.#activate(node);
+              tabindex="${tabindex}"
+              data-node-index="${index}"
+              @click="${(/** @type {MouseEvent} */ event) => {
+                this.$selectedKey.value = node.key;
+                if (event.currentTarget instanceof HTMLElement) {
+                  event.currentTarget.focus();
+                }
               }}"
+              @dblclick="${() => this.#activate(node)}"
             >
               <img src="${nodeIcon(node)}" width="32" height="32" alt="" />
               <span class="icon-label">${node.label}</span>
             </button>
-          `
-        )}
+          `;
+        })}
       </div>
     `;
   }
@@ -932,18 +1184,23 @@ class ExplorerElement extends DiffuseElement {
           </tr>
         </thead>
         <tbody>
-          ${nodes.map((node) =>
-            html`
+          ${nodes.map((node, index) => {
+            const isSelected = node.key === selected;
+            const tabindex = isSelected || (!selected && index === 0)
+              ? 0
+              : -1;
+            return html`
               <tr
-                class="${node.key === selected ? "highlighted" : ""}"
-                tabindex="0"
-                @click="${() => (this.$selectedKey.value = node.key)}"
-                @dblclick="${() => this.#activate(node)}"
-                @keydown="${(/** @type {KeyboardEvent} */ event) => {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  this.#activate(node);
+                class="${isSelected ? "highlighted" : ""}"
+                tabindex="${tabindex}"
+                data-node-index="${index}"
+                @click="${(/** @type {MouseEvent} */ event) => {
+                  this.$selectedKey.value = node.key;
+                  if (event.currentTarget instanceof HTMLElement) {
+                    event.currentTarget.focus();
+                  }
                 }}"
+                @dblclick="${() => this.#activate(node)}"
               >
                 <td>
                   <span class="name-cell">
@@ -956,8 +1213,8 @@ class ExplorerElement extends DiffuseElement {
                   </span>
                 </td>
               </tr>
-            `
-          )}
+            `;
+          })}
         </tbody>
       </table>
     `;

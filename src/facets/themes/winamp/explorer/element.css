@@ -261,6 +261,10 @@ ul.menu li > span {
   min-width: 0;
 }
 
+.contents-pane:focus {
+  outline: none;
+}
+
 .empty-folder {
   color: var(--button-shadow);
   padding: 16px;
