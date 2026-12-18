@@ -241,8 +241,9 @@ function setup({ title, description, leftContent, rightContent }) {
    */
   const groupUi = (group) => {
     /** @param {string} suffix @returns {HTMLElement} */
-    const el = (suffix) =>
-      /** @type {HTMLElement} */ (main.querySelector(`#${group}-${suffix}`));
+    const el = (
+      suffix,
+    ) => /** @type {HTMLElement} */ (main.querySelector(`#${group}-${suffix}`));
 
     return {
       section: el("section"),
@@ -567,7 +568,9 @@ const dropzoneFolderRow =
 // Folder selection uses the non-standard `webkitdirectory` attribute, which
 // every current browser supports. Dragging folders onto the dropzone works
 // regardless, so hide the button where it isn't available.
-if (dropzoneFolderRow && !("webkitdirectory" in document.createElement("input"))) {
+if (
+  dropzoneFolderRow && !("webkitdirectory" in document.createElement("input"))
+) {
   dropzoneFolderRow.hidden = true;
 }
 
@@ -1189,7 +1192,7 @@ effect(() => {
     ? tracks
       .filter(
         (t) =>
-          t.uri.startsWith(scheme + "://") &&
+          uriScheme(t.uri) === scheme &&
           t.kind !== "placeholder" &&
           !pending.has(t.uri),
       )
@@ -1440,6 +1443,15 @@ function enabledSourceUri(scheme) {
 function sourcePrefix(uri) {
   const query = uri.indexOf("?");
   return query === -1 ? uri : uri.slice(0, query);
+}
+
+/**
+ * @param {string} uri
+ * @returns {string}
+ */
+function uriScheme(uri) {
+  const colon = uri.indexOf(":");
+  return colon > 0 ? uri.slice(0, colon) : "";
 }
 
 /**
@@ -1966,9 +1978,8 @@ async function resumeUpload(scheme, refreshToken) {
     // tracks with an expired token) with the new placeholder. A new token
     // creates a different account ID, so old tracks won't be matched by a
     // fresh listing — they must be explicitly removed.
-    const schemePrefix = scheme + "://";
     const tracksWithoutOldScheme = tracks.filter(
-      (t) => !t.uri.startsWith(schemePrefix),
+      (t) => uriScheme(t.uri) !== scheme,
     );
     const tracksWithPlaceholder = [...tracksWithoutOldScheme, placeholderTrack];
     await outputOrchestrator.tracks.save(tracksWithPlaceholder);

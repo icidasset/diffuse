@@ -325,8 +325,8 @@ async function inspectFirkinDialog() {
     source: option.querySelector(".file-item__name")?.textContent ?? "",
     offersNewSource: (document.querySelector("#connect-source-existing")
       ?.textContent ?? "").includes("Or connect a new one"),
-    captionHidden:
-      document.querySelector("#connect-source-caption")?.hidden ?? false,
+    captionHidden: document.querySelector("#connect-source-caption")?.hidden ??
+      false,
     submitHidden:
       document.querySelector("#connect-source-submit-btn")?.hidden ?? false,
   };
@@ -566,8 +566,8 @@ describe("facets/data/file-manager", () => {
         return {
           names: [...document.querySelectorAll("#remote-list .file-item__name")]
             .map((name) => name.textContent ?? ""),
-          clearHidden:
-            document.querySelector("#remote-filter-clear")?.hidden ?? true,
+          clearHidden: document.querySelector("#remote-filter-clear")?.hidden ??
+            true,
           summary: document.querySelector("#remote-summary")?.textContent ?? "",
         };
       });
@@ -617,8 +617,8 @@ describe("facets/data/file-manager", () => {
         await page.evaluate(() =>
           Boolean(document.querySelector("#local-folder-btn")) &&
           document.querySelector("#local-folder-input")?.hasAttribute(
-            "webkitdirectory",
-          ) === true
+              "webkitdirectory",
+            ) === true
         ),
       ).toBe(true);
 
@@ -696,6 +696,52 @@ describe("facets/data/file-manager", () => {
       expect(dialog.captionHidden).toBe(false);
       expect(dialog.submitHidden).toBe(false);
       expect(dialog.error).toContain("Firkin is not connected");
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("shows atproto space tracks when Atmosphere sync is enabled", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      await page.evaluate(async () => {
+        const { default: foundation } = await import("~/common/foundation.js");
+        const Output = await import("~/common/output.js");
+        const { set } = await import("idb-keyval");
+
+        const output = await foundation.orchestrator.output();
+        const tracks = await Output.data(output.tracks);
+        const uri =
+          "at:space/did:plc:abc123/sh.diffuse.output.library/self/did:plc:abc123/sh.diffuse.output.audioFile/bafkreitest";
+
+        await output.tracks.save([
+          ...tracks.filter((track) => track.id !== "atproto-tagged"),
+          {
+            $type: "sh.diffuse.output.track",
+            id: "atproto-tagged",
+            uri,
+            tags: { artist: "Space Artist", title: "Space Title" },
+          },
+        ]);
+
+        await set("file-manager:sync-scheme", "at");
+        location.reload();
+      }).catch(() => {
+        // The reload tears down the evaluation context.
+      });
+
+      await waitForPage(page);
+
+      const names = await until(async () => {
+        const value = await page.evaluate(remoteNames);
+        return value.includes("Space Artist - Space Title") ? value : undefined;
+      });
+
+      expect(names).toContain("Space Artist - Space Title");
     } finally {
       await page.close();
     }
