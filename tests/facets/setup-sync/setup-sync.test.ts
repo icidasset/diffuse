@@ -131,6 +131,55 @@ describe("facets/setup-sync", () => {
     expect(result.hasHandleInput).toBe(true);
   });
 
+  it("marks the active output as selected", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+
+    const result = await readPage(page, async () => {
+      const deadline = Date.now() + 15_000;
+
+      while (
+        Date.now() < deadline &&
+        document.querySelectorAll("main .sync-item").length !== 2
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      localStorage.setItem(
+        "diffuse/configurator/output/selected/id",
+        "do-output__dc-output__atproto-spaces",
+      );
+      location.reload();
+    }).catch(() => {
+      // The reload tears down the evaluation context.
+    });
+
+    expect(result).toBeUndefined();
+
+    const active = await readPage(page, async () => {
+      const deadline = Date.now() + 15_000;
+
+      const ready = () =>
+        Boolean(document.querySelector("main .sync-item--active")) &&
+        !document.querySelector("#diffuse-loader");
+
+      while (Date.now() < deadline && !ready()) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      const item = document.querySelector("main .sync-item--active");
+      return {
+        rendered: ready(),
+        text: item?.textContent ?? "",
+        pressed: item?.getAttribute("aria-pressed"),
+      };
+    });
+
+    expect(active.rendered).toBe(true);
+    expect(active.text).toContain("Atmosphere");
+    expect(active.pressed).toBe("true");
+  });
+
   it("renders the sync data choice page", async () => {
     await using browser = await launch();
     const page = await browser.newPage(SYNC_DATA_URL, NAVIGATE);

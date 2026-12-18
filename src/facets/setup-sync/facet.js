@@ -588,13 +588,8 @@ async function configureAtmosphere(givenSpaces) {
       10_000,
     );
 
-    let recoveryCode = null;
-    try {
-      recoveryCode = (await spaces.ensureDefaultEncryption())?.recoveryCode ??
-        null;
-    } catch (err) {
-      console.warn("Atmosphere: could not enable default encryption", err);
-    }
+    const defaultEncryption = await spaces.ensureDefaultEncryption();
+    const recoveryCode = defaultEncryption?.recoveryCode ?? null;
 
     if (recoveryCode) {
       $recovery.value = recoveryCode;
@@ -603,16 +598,6 @@ async function configureAtmosphere(givenSpaces) {
     }
 
     await selectOutput(option);
-
-    const encryption = spaces.encryption();
-    if (
-      encryption.state === "locked" || encryption.state === "migrating"
-    ) {
-      clearPending();
-      $notice.value =
-        "Atmosphere is selected for userdata sync. Unlock your library on the Atmosphere page to sync audio files too.";
-      return;
-    }
 
     await completeFileSyncUpload({
       scheme: SCHEME_ATPROTO,
@@ -733,6 +718,13 @@ effect(() => {
   const recovery = $recovery.value;
   const recoverySaved = $recoverySaved.value;
   const recoveryCopied = $recoveryCopied.value;
+  const selectedOutput = outputOrchestrator.selected();
+  const selectedLabel = selectedOutput?.label ?? null;
+  const activeService = selectedLabel === "Atmosphere"
+    ? "atmosphere"
+    : selectedLabel === "Dropbox"
+    ? "dropbox"
+    : null;
 
   litRender(
     html`
@@ -758,44 +750,56 @@ effect(() => {
         <ul class="sync-list">
           <li>
             <button
-              class="sync-item"
+              class="sync-item ${activeService === "atmosphere"
+                ? "sync-item--active"
+                : ""}"
+              aria-pressed="${activeService === "atmosphere"
+                ? "true"
+                : "false"}"
               ?disabled="${working !== null}"
               @click="${selectAtmosphere}"
             >
               <i class="ph-fill ph-cloud-moon sync-item__icon"></i>
               <span class="sync-item__info">
-                <span class="sync-item__name">
-                  Atmosphere
-                  ${working === "atmosphere"
-                    ? html`<i class="ph-bold ph-spinner animate-spin"></i>`
-                    : nothing}
-                </span>
+                <span class="sync-item__name">Atmosphere</span>
                 <span class="sync-item__detail">
                   Sync your userdata and audio files with your Atmosphere account.
                 </span>
               </span>
-              <i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>
+              ${working === "atmosphere"
+                ? html`
+                  <i
+                    class="ph-bold ph-spinner animate-spin sync-item__arrow sync-item__arrow--loading"></i>
+                `
+                : activeService === "atmosphere"
+                ? html`<i class="ph-fill ph-check-circle sync-item__arrow"></i>`
+                : html`<i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>`}
             </button>
           </li>
           <li>
             <button
-              class="sync-item"
+              class="sync-item ${activeService === "dropbox"
+                ? "sync-item--active"
+                : ""}"
+              aria-pressed="${activeService === "dropbox" ? "true" : "false"}"
               ?disabled="${working !== null}"
               @click="${selectDropbox}"
             >
               <i class="ph-fill ph-dropbox-logo sync-item__icon"></i>
               <span class="sync-item__info">
-                <span class="sync-item__name">
-                  Dropbox
-                  ${working === "dropbox"
-                    ? html`<i class="ph-bold ph-spinner animate-spin"></i>`
-                    : nothing}
-                </span>
+                <span class="sync-item__name">Dropbox</span>
                 <span class="sync-item__detail">
                   Sync your userdata and audio files with Dropbox.
                 </span>
               </span>
-              <i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>
+              ${working === "dropbox"
+                ? html`
+                  <i
+                    class="ph-bold ph-spinner animate-spin sync-item__arrow sync-item__arrow--loading"></i>
+                `
+                : activeService === "dropbox"
+                ? html`<i class="ph-fill ph-check-circle sync-item__arrow"></i>`
+                : html`<i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>`}
             </button>
           </li>
         </ul>

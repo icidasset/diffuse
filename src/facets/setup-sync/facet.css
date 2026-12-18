@@ -33,6 +33,21 @@
   border-color: var(--border-color);
 }
 
+.sync-item--active {
+  background: oklch(from var(--accent) l c h / 0.08);
+  border-color: oklch(from var(--accent) l c h / 0.35);
+}
+
+.sync-item--active .sync-item__icon {
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+.sync-item--active .sync-item__arrow {
+  color: var(--accent);
+  opacity: 1;
+}
+
 .sync-item:disabled {
   cursor: default;
   opacity: 0.5;
@@ -67,6 +82,11 @@
 .sync-item__arrow {
   flex-shrink: 0;
   opacity: 0.4;
+}
+
+.sync-item__arrow--loading {
+  color: var(--accent);
+  opacity: 1;
 }
 
 .recovery-callout {
