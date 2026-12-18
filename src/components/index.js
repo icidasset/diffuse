@@ -16,6 +16,7 @@ import * as _EngineNotifications from "./engine/notifications/element.js"
 import * as _EngineQueue from "./engine/queue/element.js"
 import * as _EngineRepeatShuffle from "./engine/repeat-shuffle/element.js"
 import * as _EngineScope from "./engine/scope/element.js"
+import * as _InputAtproto from "./input/atproto/element.js"
 import * as _InputFirkin from "./input/firkin/element.js"
 import * as _InputDropbox from "./input/dropbox/element.js"
 import * as _InputEphemeralCache from "./input/ephemeral-cache/element.js"
@@ -62,6 +63,7 @@ import * as _TransformerOutputRefinerDefault from "./transformer/output/refiner/
 import * as _TransformerOutputRefinerInitialContents from "./transformer/output/refiner/initial-contents/element.js"
 import * as _TransformerOutputRefinerPathCollections from "./transformer/output/refiner/path-collections/element.js"
 import * as _TransformerOutputStringJson from "./transformer/output/string/json/element.js"
+import * as _UploadAtproto from "./upload/atproto/element.js"
 import * as _UploadFirkin from "./upload/firkin/element.js"
 import * as _UploadDropbox from "./upload/dropbox/element.js"
 import * as _UploadS3 from "./upload/s3/element.js"
@@ -98,6 +100,7 @@ export const engine = {
 }
 
 export const input = {
+  atproto: _InputAtproto,
   firkin: _InputFirkin,
   dropbox: _InputDropbox,
   ephemeralCache: _InputEphemeralCache,
@@ -182,6 +185,7 @@ export const transformer = {
 }
 
 export const upload = {
+  atproto: _UploadAtproto,
   firkin: _UploadFirkin,
   dropbox: _UploadDropbox,
   s3: _UploadS3,

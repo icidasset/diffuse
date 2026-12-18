@@ -361,6 +361,13 @@
     "desc": "An interactive getting-started guide. Shows contextual next steps based on your current progress."
   },
   {
+    "url": "facets/setup-sync/index.tile",
+    "title": "Setup sync",
+    "category": "Data",
+    "featured": false,
+    "desc": "Pick a single service to sync all your data, playlists and audio."
+  },
+  {
     "url": "facets/data/sources/index.tile",
     "title": "Sources",
     "category": "Data",

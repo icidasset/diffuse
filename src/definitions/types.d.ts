@@ -1,3 +1,5 @@
+export type { Main as AudioFile } from "./types/sh/diffuse/output/audioFile.ts";
+
 export type { Main as Facet } from "./types/sh/diffuse/output/facet.ts";
 
 export type {

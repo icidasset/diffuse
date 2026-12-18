@@ -302,6 +302,59 @@ export function isEncryptedField(value) {
 }
 
 /**
+ * Encrypt raw bytes with AES-256-GCM.
+ *
+ * The returned bytes are `iv || ciphertext`, with a random 96-bit IV. Used for
+ * encrypted audio blobs stored in the library Space.
+ *
+ * @param {CryptoKey} key
+ * @param {Uint8Array} bytes
+ * @returns {Promise<Uint8Array>}
+ */
+export async function encryptBytes(key, bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(GCM_IV_LENGTH));
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      /** @type {BufferSource} */ (/** @type {unknown} */ (bytes)),
+    ),
+  );
+
+  const out = new Uint8Array(iv.length + ciphertext.length);
+  out.set(iv, 0);
+  out.set(ciphertext, iv.length);
+  return out;
+}
+
+/**
+ * Decrypt bytes produced by {@link encryptBytes}.
+ *
+ * @param {CryptoKey} key
+ * @param {Uint8Array} bytes
+ * @returns {Promise<Uint8Array>}
+ */
+export async function decryptBytes(key, bytes) {
+  if (bytes.length <= GCM_IV_LENGTH) {
+    throw new Error("Encrypted file is truncated.");
+  }
+
+  const iv = bytes.subarray(0, GCM_IV_LENGTH);
+  const ciphertext = bytes.subarray(GCM_IV_LENGTH);
+
+  const plaintext = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: /** @type {BufferSource} */ (/** @type {unknown} */ (iv)),
+    },
+    key,
+    /** @type {BufferSource} */ (/** @type {unknown} */ (ciphertext)),
+  );
+
+  return new Uint8Array(plaintext);
+}
+
+/**
  * Whether a record has encrypted fields.
  *
  * @param {string} name
@@ -495,7 +548,10 @@ export async function unwrapForDevice(deviceKey, wrapped) {
   const ciphertext = bytes.subarray(GCM_IV_LENGTH);
 
   const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: /** @type {BufferSource} */ (/** @type {unknown} */ (iv)) },
+    {
+      name: "AES-GCM",
+      iv: /** @type {BufferSource} */ (/** @type {unknown} */ (iv)),
+    },
     deviceKey,
     /** @type {BufferSource} */ (/** @type {unknown} */ (ciphertext)),
   );

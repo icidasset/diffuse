@@ -1,0 +1,150 @@
+// @ts-nocheck -- page driving is untyped
+
+import { describe, it } from "@std/testing/bdd";
+import { expect } from "@std/expect";
+
+import { launch } from "@astral/astral";
+
+const SETUP_SYNC_URL =
+  "http://localhost:3000/l/?path=facets%2Fsetup-sync%2Findex.tile";
+const SYNC_DATA_URL = "http://localhost:3000/sync-data/";
+
+const NAVIGATE = { waitUntil: "load" };
+
+async function easySetupPageState() {
+  const deadline = Date.now() + 15_000;
+
+  const ready = () =>
+    document.querySelectorAll("main .sync-item").length === 2 &&
+    document.querySelector("#container")?.classList.contains("has-loaded") &&
+    !document.querySelector("#diffuse-loader");
+
+  while (Date.now() < deadline && !ready()) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  return {
+    rendered: ready(),
+    loaderPresent: Boolean(document.querySelector("#diffuse-loader")),
+    hasLoaded:
+      document.querySelector("#container")?.classList.contains("has-loaded") ??
+        false,
+    text: document.querySelector("main")?.textContent ?? "",
+  };
+}
+
+async function syncDataPageState() {
+  const deadline = Date.now() + 15_000;
+
+  const ready = () => Boolean(document.querySelector("main .choice-grid"));
+
+  while (Date.now() < deadline && !ready()) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  return {
+    rendered: ready(),
+    text: document.querySelector("main")?.textContent ?? "",
+    links: Array.from(document.querySelectorAll("main a")).map((a) => ({
+      text: a.textContent?.trim() ?? "",
+      href: a.getAttribute("href") ?? "",
+    })),
+  };
+}
+
+/**
+ * The loader replaces the document context as it materialises the tile, so a
+ * load-time evaluate can land in the discarded context.
+ *
+ * @param {any} page
+ * @param {() => Promise<any>} evaluate
+ */
+async function readPage(page, evaluate) {
+  let lastError;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await page.evaluate(evaluate);
+    } catch (err) {
+      lastError = err;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+
+  throw lastError;
+}
+
+describe("facets/setup-sync", () => {
+  it("renders the Atmosphere and Dropbox options", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+
+    const result = await readPage(page, easySetupPageState);
+
+    expect(result.rendered).toBe(true);
+    expect(result.hasLoaded).toBe(true);
+    expect(result.loaderPresent).toBe(false);
+    expect(result.text).toContain("Setup sync");
+    expect(result.text).toContain("Atmosphere");
+    expect(result.text).toContain("Dropbox");
+  });
+
+  it("opens the Atmosphere handle dialog when Atmosphere is picked", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+
+    const result = await readPage(page, async () => {
+      const deadline = Date.now() + 15_000;
+
+      while (
+        Date.now() < deadline &&
+        document.querySelectorAll("main .sync-item").length !== 2
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      const buttons = Array.from(
+        document.querySelectorAll("main .sync-item"),
+      );
+      const atmosphere = buttons.find((button) =>
+        button.textContent?.includes("Atmosphere")
+      );
+      atmosphere?.click();
+
+      const dialog = document.querySelector("#sync-atmosphere-dialog");
+      while (
+        Date.now() < deadline && dialog instanceof HTMLDialogElement &&
+        !dialog.open
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      return {
+        dialogOpen: dialog instanceof HTMLDialogElement && dialog.open,
+        hasHandleInput: Boolean(
+          document.querySelector("#sync-atmosphere-handle"),
+        ),
+      };
+    });
+
+    expect(result.dialogOpen).toBe(true);
+    expect(result.hasHandleInput).toBe(true);
+  });
+
+  it("renders the sync data choice page", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(SYNC_DATA_URL, NAVIGATE);
+
+    const result = await readPage(page, syncDataPageState);
+
+    expect(result.rendered).toBe(true);
+    expect(result.text).toContain("Easy setup");
+    expect(result.text).toContain(
+      "Pick a single service to sync all your data.",
+    );
+    expect(result.text).toContain("I'll choose how to sync");
+    expect(result.text).toContain(
+      "Separately configure how to sync userdata and audio files.",
+    );
+  });
+});

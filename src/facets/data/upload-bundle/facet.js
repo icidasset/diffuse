@@ -1,6 +1,7 @@
 import foundation from "~/common/foundation.js";
 import { effect } from "~/common/signal.js";
 
+import { NAME as ATPROTO_NAME } from "~/components/upload/atproto/element.js";
 import { NAME as DROPBOX_NAME } from "~/components/upload/dropbox/element.js";
 import { NAME as FIRKIN_NAME } from "~/components/upload/firkin/element.js";
 import { NAME as S3_NAME } from "~/components/upload/s3/element.js";
@@ -17,11 +18,23 @@ effect(() => {
   const upload = foundation.signals.configurator.upload();
   if (!upload) return;
 
+  atproto(upload);
   dropbox(upload);
   firkin(upload);
   s3(upload);
   webdav(upload);
 });
+
+////////////////////////////////////////////
+// ATMOSPHERE
+////////////////////////////////////////////
+
+/**
+ * @param {UploadConfigurator} upload
+ */
+export function atproto(upload) {
+  upload.append(document.createElement(ATPROTO_NAME));
+}
 
 ////////////////////////////////////////////
 // DROPBOX

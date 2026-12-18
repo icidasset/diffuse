@@ -1,4 +1,5 @@
 import type { SignalReader } from "~/common/signal.d.ts";
+import type { AudioFile } from "~/definitions/types.d.ts";
 import type {
   OutputElement,
   OutputProblem,
@@ -91,6 +92,19 @@ export type ATProtoSpacesSettingsEncryptionState =
   | "unlocked";
 
 /**
+ * An encrypted audio file stored in the library Space by the File Manager.
+ *
+ * Derived from the `sh.diffuse.output.audioFile` lexicon record: `rkey` is the
+ * record key and `cid` is extracted from the `blob` reference.
+ */
+export type ATProtoAudioFileRecord =
+  & Omit<AudioFile, "$type" | "blob">
+  & {
+    rkey: string;
+    cid: string;
+  };
+
+/**
  * A Diffuse output that persists the user's library in a personal AT Protocol
  * Space.
  *
@@ -163,6 +177,38 @@ export type ATProtoSpacesOutputElement = OutputElement & {
 
   /** Resolves once the initial session restore and space lookup settle. */
   whenRestored(): Promise<void>;
+
+  /**
+   * Upload an audio file: encrypt its bytes with the library key, upload the
+   * encrypted blob, and store the metadata record in the library Space.
+   */
+  uploadAudioFile(file: File): Promise<ATProtoAudioFileRecord>;
+
+  /** List the encrypted audio-file records in the library Space. */
+  listAudioFiles(): Promise<ATProtoAudioFileRecord[]>;
+
+  /**
+   * Read one audio-file metadata record by its rkey, optionally from another
+   * member's repo in a shared library.
+   */
+  getAudioFileRecord(
+    rkey: string,
+    repo?: string,
+  ): Promise<ATProtoAudioFileRecord>;
+
+  /**
+   * Download and decrypt an audio file blob. When `epoch` is omitted, try the
+   * current key and any unlocked historical epoch keys. Pass `repo` to read a
+   * member's blob in a shared library.
+   */
+  getAudioFile(
+    cid: string,
+    epoch?: string,
+    repo?: string,
+  ): Promise<Uint8Array>;
+
+  /** Delete an audio-file metadata record. */
+  deleteAudioFile(rkey: string): Promise<void>;
 
   /** Turn the account's own library into a shared memberspace. */
   enableSharing(): Promise<{ recoveryCode?: string }>;

@@ -11,6 +11,11 @@ import {
   parseBlobURI,
   SCHEME as SCHEME_FIRKIN,
 } from "~/common/firkin/files.js";
+import {
+  parseFileURI as parseAtprotoFileURI,
+  parseSourceURI as parseAtprotoSourceURI,
+  SCHEME as SCHEME_ATPROTO,
+} from "~/common/atproto/files.js";
 import { isAudioFile } from "~/components/input/common.js";
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
 import {
@@ -38,6 +43,7 @@ import foundation from "~/common/foundation.js";
 /** Human-readable labels for upload component schemes. */
 /** @type {Record<string, string>} */
 const SCHEME_LABELS = {
+  [SCHEME_ATPROTO]: "Atmosphere",
   [SCHEME_DROPBOX]: "Dropbox",
   [SCHEME_FIRKIN]: "Firkin",
   [SCHEME_S3]: "S3",
@@ -737,6 +743,26 @@ const CONNECT_CONFIGS = {
       detail: "Firkin blobs + registry pointers",
     }),
   },
+
+  [SCHEME_ATPROTO]: {
+    scheme: SCHEME_ATPROTO,
+
+    fields: [],
+
+    caption:
+      "Uses the Atmosphere account you're signed in to. Uploaded files are stored encrypted in your library Space.",
+
+    unavailable:
+      "Your Atmosphere library is not ready. Unlock it or reconnect Atmosphere on the Setup sync page, then try again.",
+
+    sourceParts: (uri) => {
+      const parsed = parseAtprotoSourceURI(uri);
+      return {
+        name: "Atmosphere",
+        detail: parsed?.spaceDid ?? uri,
+      };
+    },
+  },
 };
 
 const connectSourceDialog = /** @type {HTMLDialogElement | null} */ (
@@ -1373,6 +1399,9 @@ function stemOf(name) {
  * @returns {string}
  */
 function cidFromUri(uri) {
+  const atprotoFile = parseAtprotoFileURI(uri);
+  if (atprotoFile) return atprotoFile.rkey;
+
   // Firkin account files and generic blobs are CID-addressed directly.
   const blob = parseBlobURI(uri);
   if (blob) return blob.cid;
@@ -1424,6 +1453,12 @@ function sourcePrefix(uri) {
  * @returns {string}
  */
 function sourceIdentity(uri) {
+  const atprotoFile = parseAtprotoFileURI(uri);
+  if (atprotoFile) return atprotoFile.space;
+
+  const atprotoSource = parseAtprotoSourceURI(uri);
+  if (atprotoSource) return atprotoSource.space;
+
   const schemeEnd = uri.indexOf("://");
   if (schemeEnd < 0) return uri;
 

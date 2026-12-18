@@ -1,0 +1,143 @@
+---
+layout: layouts/kitchen.vto
+base: ../
+title: Sync data | Diffuse
+---
+
+<style>
+  .choice-grid {
+    display: grid;
+    gap: var(--space-md);
+    margin: var(--space-xl) 0;
+  }
+
+  @media (min-width: 48rem) {
+    .choice-grid {
+      gap: var(--space-lg);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .choice {
+    --choice-accent: var(--accent-twist-2);
+
+    background:
+      linear-gradient(
+        oklch(from var(--choice-accent) l c h / 0.2),
+        transparent 70%
+      ),
+      var(--form-color);
+    border-radius: var(--radius-2xl);
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    min-height: 18rem;
+    padding: var(--space-lg);
+    text-decoration: none;
+    transition:
+      border-color 200ms,
+      transform 200ms;
+  }
+
+  .choice--own {
+    --choice-accent: var(--accent-twist-1);
+  }
+
+  .choice__icon {
+    font-size: var(--fs-2xl);
+    opacity: 0.2;
+  }
+
+  .choice__title {
+    display: block;
+    font-size: var(--fs-md);
+    font-weight: 700;
+    letter-spacing: -0.0125em;
+    line-height: var(--leading-tight);
+  }
+
+  .choice__desc {
+    display: block;
+    flex: 1;
+    opacity: 0.6;
+  }
+
+  .choice__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+  }
+
+  .choice__action {
+    align-items: center;
+    color: var(--choice-accent);
+    display: flex;
+    font-weight: 600;
+    gap: var(--space-2xs);
+    text-decoration: none;
+  }
+
+  .choice__action:hover {
+    text-decoration: underline;
+  }
+
+  .choice__action > i:not(.choice__action-arrow) {
+    opacity: 0.6;
+  }
+
+  .choice__action-arrow {
+    margin-left: auto;
+  }
+
+  .sync-data__note {
+    font-size: var(--fs-sm);
+    opacity: 0.5;
+  }
+</style>
+
+<section class="sync-data">
+  <div class="choice-grid">
+    <a class="choice" href="{{ ('facets/setup-sync/index.tile') |> facetLoaderURL }}">
+      <i class="ph-fill ph-magic-wand choice__icon"></i>
+      <span class="choice__title">Easy setup</span>
+      <span class="choice__desc">
+        Pick a single service to sync all your data.
+      </span>
+      <span class="choice__action">
+        Get started
+        <i class="ph-fill ph-arrow-circle-right choice__action-arrow"></i>
+      </span>
+    </a>
+
+    <div class="choice choice--own">
+      <i class="ph-fill ph-sliders-horizontal choice__icon"></i>
+      <span class="choice__title">I'll choose how to sync</span>
+      <span class="choice__desc">
+        Separately configure how to sync userdata and audio files.
+      </span>
+      <span class="choice__actions">
+        <a
+          class="choice__action"
+          href="{{ ('facets/data/userdata/index.tile') |> facetLoaderURL }}"
+        >
+          <i class="ph-fill ph-person"></i>
+          Userdata sync
+          <i class="ph-fill ph-arrow-circle-right choice__action-arrow"></i>
+        </a>
+        <a
+          class="choice__action"
+          href="{{ ('facets/data/file-manager/index.tile') |> facetLoaderURL }}"
+        >
+          <i class="ph-fill ph-file-audio"></i>
+          Audio file sync
+          <i class="ph-fill ph-arrow-circle-right choice__action-arrow"></i>
+        </a>
+      </span>
+    </div>
+  </div>
+
+  <p class="sync-data__note">
+    Not sure? Pick the easy setup. Choose separately if you'd rather mix and match services for your userdata and audio files.
+  </p>
+</section>

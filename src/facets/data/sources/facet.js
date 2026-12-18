@@ -4,6 +4,7 @@ import * as Output from "~/common/output.js";
 import foundation from "~/common/foundation.js";
 import { effect, signal } from "~/common/signal.js";
 import { SCHEME as SCHEME_FIRKIN } from "~/common/firkin/files.js";
+import { SCHEME as SCHEME_ATPROTO } from "~/common/atproto/files.js";
 
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
 import { SCHEME as SCHEME_EPHEMERAL_CACHE } from "~/components/input/ephemeral-cache/constants.js";
@@ -15,6 +16,7 @@ import { SCHEME as SCHEME_S3 } from "~/components/input/s3/constants.js";
 
 /** @type {Record<string, string>} */
 const SCHEME_NAMES = {
+  [SCHEME_ATPROTO]: "Atmosphere",
   [SCHEME_DROPBOX]: "Dropbox",
   [SCHEME_EPHEMERAL_CACHE]: "Browser storage",
   [SCHEME_FIRKIN]: "Firkin",

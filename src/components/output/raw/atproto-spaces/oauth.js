@@ -3,6 +3,7 @@ import { withOAuthContext } from "~/oauth/lock.js";
 import { isInvalidTokenResponse } from "~/oauth/response.js";
 
 import {
+  AUDIO_FILE_COLLECTION,
   COLLECTIONS,
   EPOCH_COLLECTION,
   HIDDEN_COLLECTION,
@@ -81,6 +82,7 @@ const LIBRARY_COLLECTIONS = [
   TRACK_BUNDLE,
   KEYRING_COLLECTION,
   HIDDEN_COLLECTION,
+  AUDIO_FILE_COLLECTION,
 ];
 
 /** The settings Space only holds settings and its keyring. */
@@ -138,7 +140,8 @@ export const SETTINGS_SPACE_SCOPE = spacePermission({
  * Authorization servers match requested permissions against these strings; the
  * earlier single wildcard permission was rejected with `invalid_scope`.
  */
-export const SPACES_SCOPE = `atproto blob:application/octet-stream ${PERSONAL_SPACE_SCOPE} ${SHARED_SPACE_SCOPE} ${SETTINGS_SPACE_SCOPE}`;
+export const SPACES_SCOPE =
+  `atproto blob:application/octet-stream ${PERSONAL_SPACE_SCOPE} ${SHARED_SPACE_SCOPE} ${SETTINGS_SPACE_SCOPE}`;
 
 /**
  * The scope to request for a session.
@@ -458,7 +461,10 @@ export function restoreOrFinalize() {
         // or expired). Anything else is transient: keep the stored session so
         // a flaky network at page load doesn't permanently log the user out.
         if (err instanceof TokenRefreshError) {
-          console.warn("ATProto Spaces: stored session is no longer valid", err);
+          console.warn(
+            "ATProto Spaces: stored session is no longer valid",
+            err,
+          );
           clearStoredSessionUnlocked();
           return { session: null, finalized: false };
         }

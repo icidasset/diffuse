@@ -1,3 +1,4 @@
+export * as ShDiffuseOutputAudioFile from "./types/sh/diffuse/output/audioFile.ts";
 export * as ShDiffuseOutputCollaboration from "./types/sh/diffuse/output/collaboration.ts";
 export * as ShDiffuseOutputFacet from "./types/sh/diffuse/output/facet.ts";
 export * as ShDiffuseOutputHidden from "./types/sh/diffuse/output/hidden.ts";

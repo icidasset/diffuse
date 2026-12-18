@@ -15,7 +15,9 @@ management, invite codes (with the epoch key), joining a shared library,
 multi-repo reads with read-only foreign records, and stop-sharing rotation (a
 new epoch, re-encrypted tracks, and re-invites on the next share). The
 configurator option is a local-first sync transformer with its own IndexedDB
-copy. Settings live in a separate private per-account Space
+copy. Audio files uploaded by the File Manager are encrypted and stored as PDS
+blobs with `sh.diffuse.output.audioFile` records in the library Space. Settings
+live in a separate private per-account Space
 (`sh.diffuse.output.settings`) with their own DEK/keyring, so they sync across
 the account's devices even while a library is shared and never use the library
 group key. Epoch manifests are constructed by `epochs.js` but not written or
@@ -85,7 +87,7 @@ personal Space is the right container.
 
 - Publishing to the public network.
 - End-to-end encryption in v1.
-- Storing arbitrary blobs or audio files.
+- Storing arbitrary non-audio blobs; audio files are handled by the File Manager uploader/input pair.
 - Shared/multi-writer libraries in v1.
 - Being the only output or the default offline store.
 
@@ -106,14 +108,15 @@ settings Space. The library type lists:
       "key": "literal:self",
       "title": "Diffuse library",
       "collections": [
-        "sh.diffuse.output.facet",
-        "sh.diffuse.output.playlistItem",
-        "sh.diffuse.output.track",
+        "sh.diffuse.output.audioFile",
         "sh.diffuse.output.collaboration",
-        "sh.diffuse.output.trackBundle",
-        "sh.diffuse.output.playlistItemBundle",
+        "sh.diffuse.output.facet",
+        "sh.diffuse.output.hidden",
         "sh.diffuse.output.keyring",
-        "sh.diffuse.output.hidden"
+        "sh.diffuse.output.playlistItem",
+        "sh.diffuse.output.playlistItemBundle",
+        "sh.diffuse.output.track",
+        "sh.diffuse.output.trackBundle"
       ]
     }
   }
@@ -789,6 +792,40 @@ limits than per-item writes.
 **Do not add per-item records for tracks/playlist items as a fallback.** If a
 PDS rejects a large blob, split the bundle by scheme/playlist more finely rather
 than reverting to thousands of record writes.
+
+### Audio files
+
+Files uploaded by the File Manager are stored as encrypted PDS blobs plus one
+`sh.diffuse.output.audioFile` record per file in the library Space:
+
+1. Encrypt the audio bytes with the library's current epoch DEK using
+   AES-256-GCM (`iv || ciphertext`).
+2. Upload the ciphertext with `com.atproto.repo.uploadBlob`.
+3. `putRecord` the `audioFile` record at the blob CID as rkey, with `name`,
+   `mimeType`, `size`, `epoch` and the blob reference.
+
+The output element exposes `uploadAudioFile`, `listAudioFiles`,
+`getAudioFileRecord`, `getAudioFile` and `deleteAudioFile` for the main-thread
+uploader/input elements. Playback resolves the record by rkey, decrypts the
+blob and serves it as a Blob URL; deletes remove the metadata record (the PDS
+garbage-collects the unreferenced blob).
+
+Track/file URIs use the official SpaceRecordUri format:
+
+```text
+at:space/<spaceDid>/<spaceType>/<skey>/<repo>/sh.diffuse.output.audioFile/<rkey>
+```
+
+The input/source URI uses the official SpaceRef format:
+
+```text
+at:space/<spaceDid>/<spaceType>/<skey>
+```
+
+In a shared library, members can resolve each other's audio files: the input
+passes the record's repo into the output element, which reads the metadata
+record and encrypted blob from that member's repo through the Space reader
+(space credential) and decrypts them with the shared epoch key.
 
 ### Settings and scrobbler sessions
 

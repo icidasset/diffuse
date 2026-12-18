@@ -5,10 +5,7 @@ import { base64url } from "iso-base/rfc4648";
 import { computed, signal } from "~/common/signal.js";
 import { BroadcastedOutputElement, outputManager } from "../../common.js";
 import { defineElement } from "~/common/element.js";
-import {
-  adoptPasskeyPrfResult,
-  createPasskey,
-} from "~/common/passkey.js";
+import { adoptPasskeyPrfResult, createPasskey } from "~/common/passkey.js";
 import {
   clearStoredSession,
   getStoredDid,
@@ -24,6 +21,7 @@ import {
 
 import {
   APPLY_WRITES_BATCH_SIZE,
+  AUDIO_FILE_COLLECTION,
   COLLECTIONS,
   HIDDEN_COLLECTION,
   KEYRING_COLLECTION,
@@ -31,10 +29,10 @@ import {
   LIST_RECORDS_LIMIT,
   MEMBER_POLICY,
   MEMBER_SPACE_POLICY,
+  parseSpaceRef,
   PENDING_INVITE_KEY,
   PENDING_TARGET_KEY,
   PERSONAL_SPACE_POLICY,
-  parseSpaceRef,
   SETTINGS_SPACE_KEY,
   SETTINGS_SPACE_TYPE,
   SPACE_KEY,
@@ -54,10 +52,12 @@ import {
 import {
   clearLocalPasskeys,
   createDeviceKey,
+  decryptBytes,
   decryptRecord,
   DEFAULT_EPOCH,
   derivePasskeyKek,
   deriveRecoveryKek,
+  encryptBytes,
   encryptRecord,
   generateDek,
   generateRecoveryCode,
@@ -66,8 +66,8 @@ import {
   loadDevice,
   loadLocalPasskeys,
   newSalt,
-  RECOVERY_ITERATIONS,
   recordEpoch,
+  RECOVERY_ITERATIONS,
   saveDevice,
   saveLocalPasskeys,
   unwrapDek,
@@ -89,15 +89,12 @@ import {
   wrapEpochForInvite,
 } from "./epochs.js";
 import { createSpaceReader } from "./reader.js";
-import {
-  suppressionKey,
-  suppressionLabel,
-  suppressionRkey,
-} from "./hidden.js";
+import { suppressionKey, suppressionLabel, suppressionRkey } from "./hidden.js";
 
 /**
  * @import {OutputElement, OutputManager, OutputProblem} from "@specs/components/output/types.d.ts"
- * @import {ATProtoSpacesEncryptionMethod, ATProtoSpacesEncryptionMode, ATProtoSpacesEncryptionState, ATProtoSpacesOutputElement, ATProtoSpacesSettingsEncryptionState} from "@specs/components/output/raw/atproto-spaces/types.d.ts"
+ * @import {AudioFile} from "~/definitions/types.d.ts"
+ * @import {ATProtoAudioFileRecord, ATProtoSpacesEncryptionMethod, ATProtoSpacesEncryptionMode, ATProtoSpacesEncryptionState, ATProtoSpacesOutputElement, ATProtoSpacesSettingsEncryptionState} from "@specs/components/output/raw/atproto-spaces/types.d.ts"
  * @import {Session} from "@atcute/oauth-browser-client"
  *
  * @typedef {{
@@ -410,6 +407,258 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    */
   whenRestored() {
     return this.#restoreSettled.promise;
+  }
+
+  // AUDIO FILES
+
+  /**
+   * Upload an audio file: encrypt its bytes with the library key, upload the
+   * encrypted blob, and store the metadata record in the library Space.
+   *
+   * @param {File} file
+   * @returns {Promise<ATProtoAudioFileRecord>}
+   */
+  async uploadAudioFile(file) {
+    const ready = await this.#ensureReady();
+    await this.#requireUnlocked();
+
+    const epoch = this.#keyring ? currentEpochId(this.#keyring) : DEFAULT_EPOCH;
+    const key = this.#keyForEpoch(epoch) ?? this.#dek;
+    if (!key) {
+      throw new Error(
+        "The library is locked. Unlock it before uploading audio files.",
+      );
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const encrypted = await encryptBytes(key, bytes);
+    const blob = await this.#uploadBlob(ready.rpc, encrypted);
+    const cid = blob?.ref?.$link ??
+      (typeof blob?.ref === "string" ? blob.ref : undefined);
+    if (typeof cid !== "string") {
+      throw new Error("Blob upload returned no CID");
+    }
+
+    // Content-addressed: re-uploading the same bytes updates one record
+    // instead of creating duplicate file entries.
+    const rkey = cid;
+    const now = new Date().toISOString();
+    /** @type {AudioFile} */
+    const record = {
+      $type: AUDIO_FILE_COLLECTION,
+      name: file.name,
+      mimeType: file.type || "application/octet-stream",
+      size: bytes.byteLength,
+      epoch,
+      blob,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.#putRecord(
+      ready.rpc,
+      ready.space,
+      ready.did,
+      AUDIO_FILE_COLLECTION,
+      rkey,
+      record,
+    );
+
+    return {
+      rkey,
+      name: record.name,
+      mimeType: record.mimeType,
+      cid,
+      size: record.size,
+      epoch,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  /**
+   * @param {string} rkey
+   * @param {any} value
+   * @returns {ATProtoAudioFileRecord | null}
+   */
+  #audioFileRecord(rkey, value) {
+    if (!value || typeof value.name !== "string") return null;
+    if (typeof value.createdAt !== "string") return null;
+
+    const cid = value.blob?.ref?.$link ??
+      (typeof value.blob?.ref === "string" ? value.blob.ref : undefined);
+    if (typeof cid !== "string") return null;
+
+    return {
+      rkey,
+      name: value.name,
+      mimeType: typeof value.mimeType === "string"
+        ? value.mimeType
+        : "application/octet-stream",
+      cid,
+      size: typeof value.size === "number" ? value.size : undefined,
+      epoch: typeof value.epoch === "string" ? value.epoch : undefined,
+      createdAt: value.createdAt,
+      updatedAt: typeof value.updatedAt === "string"
+        ? value.updatedAt
+        : undefined,
+    };
+  }
+
+  /**
+   * List the encrypted audio-file records in the library Space.
+   *
+   * @returns {Promise<ATProtoAudioFileRecord[]>}
+   */
+  async listAudioFiles() {
+    const ready = await this.#ensureReady();
+    const entries = await this.#listRecords(
+      ready.rpc,
+      ready.space,
+      ready.did,
+      AUDIO_FILE_COLLECTION,
+    );
+
+    /** @type {ATProtoAudioFileRecord[]} */
+    const files = [];
+
+    for (const entry of entries) {
+      if (!entry || typeof entry.rkey !== "string") continue;
+      const record = this.#audioFileRecord(entry.rkey, entry.value);
+      if (record) files.push(record);
+    }
+
+    return files;
+  }
+
+  /**
+   * Read one audio-file metadata record by its rkey.
+   *
+   * Reads from the signed-in account's own repo by default. Pass `repo` to
+   * read a space member's record in a shared library.
+   *
+   * @param {string} rkey
+   * @param {string} [repo]
+   * @returns {Promise<ATProtoAudioFileRecord>}
+   */
+  async getAudioFileRecord(rkey, repo) {
+    const ready = await this.#ensureReady();
+    const targetRepo = repo ?? ready.did;
+
+    /** @type {any} */
+    let value;
+
+    if (targetRepo === ready.did) {
+      const result = /** @type {any} */ (await ok(
+        /** @type {any} */ (ready.rpc).get("com.atproto.space.getRecord", {
+          params: {
+            space: ready.space,
+            repo: ready.did,
+            collection: AUDIO_FILE_COLLECTION,
+            rkey,
+          },
+        }),
+      ));
+      value = result?.value;
+    } else {
+      if (!this.#isMultiRepo()) {
+        throw new Error("This file belongs to a different library space.");
+      }
+
+      const reader = this.#ensureReader(ready.space);
+      const entries = await reader.listRecords(
+        targetRepo,
+        AUDIO_FILE_COLLECTION,
+      );
+      value = entries.find((entry) => entry?.rkey === rkey)?.value;
+    }
+
+    const record = this.#audioFileRecord(rkey, value);
+    if (!record) throw new Error(`Audio file record not found: ${rkey}`);
+    return record;
+  }
+
+  /**
+   * Download and decrypt an audio file blob. When `epoch` is omitted, try the
+   * current key and any unlocked historical epoch keys. Pass `repo` to read a
+   * space member's blob in a shared library.
+   *
+   * @param {string} cid
+   * @param {string} [epoch]
+   * @param {string} [repo]
+   * @returns {Promise<Uint8Array>}
+   */
+  async getAudioFile(cid, epoch, repo) {
+    const ready = await this.#ensureReady();
+    await this.#requireUnlocked();
+
+    const targetRepo = repo ?? ready.did;
+
+    /** @type {Uint8Array} */
+    let encrypted;
+
+    if (targetRepo === ready.did) {
+      encrypted = await this.#getBlob(
+        ready.rpc,
+        ready.space,
+        ready.did,
+        cid,
+      );
+    } else {
+      if (!this.#isMultiRepo()) {
+        throw new Error("This file belongs to a different library space.");
+      }
+
+      const reader = this.#ensureReader(ready.space);
+      encrypted = await reader.getBlob(targetRepo, cid);
+    }
+
+    if (epoch) {
+      const key = this.#keyForEpoch(epoch);
+      if (!key) {
+        throw new Error(
+          `The key for epoch "${epoch}" is not available. Unlock this library on a device that has it.`,
+        );
+      }
+      return await decryptBytes(key, encrypted);
+    }
+
+    /** @type {CryptoKey[]} */
+    const keys = [];
+    if (this.#dek) keys.push(this.#dek);
+    for (const key of this.#epochDeks.values()) {
+      if (!keys.includes(key)) keys.push(key);
+    }
+
+    let lastError = null;
+    for (const key of keys) {
+      try {
+        return await decryptBytes(key, encrypted);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Could not decrypt the audio file.");
+  }
+
+  /**
+   * Delete an audio-file metadata record from the library Space.
+   *
+   * @param {string} rkey
+   * @returns {Promise<void>}
+   */
+  async deleteAudioFile(rkey) {
+    const ready = await this.#ensureReady();
+    await this.#deleteRecord(
+      ready.rpc,
+      ready.space,
+      ready.did,
+      AUDIO_FILE_COLLECTION,
+      rkey,
+    );
   }
 
   async #tryRestore() {
@@ -771,7 +1020,8 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       this.#setPolicy(info?.policy);
     } catch (err) {
       if (
-        !(err instanceof ClientResponseError && err.error === "SpaceNotFound") &&
+        !(err instanceof ClientResponseError &&
+          err.error === "SpaceNotFound") &&
         !isMethodUnavailable(err)
       ) {
         throw this.#friendlySpaceError(err);
@@ -1495,7 +1745,9 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    * @returns {Promise<any[]>}
    */
   async #getBundles(name, collection, { rpc, space, did }) {
-    if (this.#isMultiRepo()) return await this.#getSharedBundles(name, collection);
+    if (this.#isMultiRepo()) {
+      return await this.#getSharedBundles(name, collection);
+    }
 
     const entries = await this.#listRecords(rpc, space, did, collection);
 
@@ -1517,9 +1769,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       if (!Array.isArray(decoded)) continue;
 
       const encrypted = name === "tracks" &&
-        decoded.every((item) =>
-          !item?.uri || isEncryptedRecord(name, item)
-        );
+        decoded.every((item) => !item?.uri || isEncryptedRecord(name, item));
 
       /** @type {any[]} */
       const plaintext = [];
@@ -1684,7 +1934,9 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    */
   #settingsSpaceUri() {
     const did = this.#did.value;
-    return did ? `at:space/${did}/${SETTINGS_SPACE_TYPE}/${SETTINGS_SPACE_KEY}` : null;
+    return did
+      ? `at:space/${did}/${SETTINGS_SPACE_TYPE}/${SETTINGS_SPACE_KEY}`
+      : null;
   }
 
   /**
@@ -1736,7 +1988,8 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
         return result?.space ?? uri;
       } catch (err) {
         if (
-          err instanceof ClientResponseError && err.error === "SpaceAlreadyExists"
+          err instanceof ClientResponseError &&
+          err.error === "SpaceAlreadyExists"
         ) {
           return uri;
         }
@@ -2484,7 +2737,9 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     entries.push({
       kind: "recovery",
-      wrappedDek: base64url.encode(wrapDek(recoveryKek, this.#settingsDekBytes)),
+      wrappedDek: base64url.encode(
+        wrapDek(recoveryKek, this.#settingsDekBytes),
+      ),
       alg: "xchacha20poly1305",
       kdf: "pbkdf2-sha256",
       salt: base64url.encode(recoverySalt),
@@ -3113,9 +3368,11 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     let cursor;
 
     do {
-      const page = /** @type {any} */ (await ok(rpc.get("com.atproto.memberspace.listMembers", {
-        params: { space, limit: 1000, ...(cursor ? { cursor } : {}) },
-      })));
+      const page = /** @type {any} */ (await ok(
+        rpc.get("com.atproto.memberspace.listMembers", {
+          params: { space, limit: 1000, ...(cursor ? { cursor } : {}) },
+        }),
+      ));
       members.push(...(page?.members ?? []));
       cursor = page?.cursor;
     } while (cursor);

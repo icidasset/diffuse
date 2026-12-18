@@ -1,6 +1,7 @@
 import foundation from "~/common/foundation.js";
 import { effect } from "~/common/signal.js";
 
+import { NAME as ATPROTO_NAME } from "~/components/input/atproto/element.js";
 import { NAME as DROPBOX_NAME } from "~/components/input/dropbox/element.js";
 import { NAME as EPHEMERAL_CACHE_NAME } from "~/components/input/ephemeral-cache/element.js";
 import { NAME as FIRKIN_NAME } from "~/components/input/firkin/element.js";
@@ -24,6 +25,7 @@ effect(() => {
   const input = foundation.signals.configurator.input();
   if (!input) return;
 
+  atproto(input);
   dropbox(input);
   ephemeralCache(input);
   firkin(input);
@@ -35,6 +37,17 @@ effect(() => {
   s3(input);
   webdav(input);
 });
+
+////////////////////////////////////////////
+// ATMOSPHERE
+////////////////////////////////////////////
+
+/**
+ * @param {InputConfigurator} input
+ */
+export function atproto(input) {
+  input.append(document.createElement(ATPROTO_NAME));
+}
 
 ////////////////////////////////////////////
 // DROPBOX

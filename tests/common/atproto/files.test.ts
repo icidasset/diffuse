@@ -1,0 +1,57 @@
+import { describe, it } from "@std/testing/bdd";
+import { expect } from "@std/expect";
+
+import {
+  buildFileURI,
+  buildSpaceURI,
+  mimeType,
+  parseFileURI,
+  parseSourceURI,
+} from "~/common/atproto/files.js";
+
+const DID = "did:plc:abc123";
+const SPACE = `at:space/${DID}/sh.diffuse.output.library/self`;
+
+describe("common/atproto/files", () => {
+  it("round-trips official SpaceRef source URIs", () => {
+    expect(buildSpaceURI(DID)).toBe(SPACE);
+    expect(parseSourceURI(SPACE)).toEqual({
+      space: SPACE,
+      spaceDid: DID,
+      spaceType: "sh.diffuse.output.library",
+      skey: "self",
+    });
+    expect(parseSourceURI(`${SPACE}/`)).toBe(null);
+    expect(
+      parseSourceURI(`${SPACE}/${DID}/sh.diffuse.output.audioFile/rkey`),
+    ).toBe(null);
+    expect(parseSourceURI("https://example.com/a.mp3")).toBe(null);
+  });
+
+  it("round-trips official SpaceRecordUri file URIs", () => {
+    const uri = buildFileURI({ space: SPACE, repo: DID, rkey: "rkey-1" });
+
+    expect(uri).toBe(
+      `${SPACE}/${DID}/sh.diffuse.output.audioFile/rkey-1`,
+    );
+    expect(parseFileURI(uri)).toEqual({
+      space: SPACE,
+      spaceDid: DID,
+      spaceType: "sh.diffuse.output.library",
+      skey: "self",
+      repo: DID,
+      collection: "sh.diffuse.output.audioFile",
+      rkey: "rkey-1",
+    });
+    expect(parseFileURI(SPACE)).toBe(null);
+    expect(parseFileURI(`${SPACE}/${DID}/sh.diffuse.output.track/rkey`)).toBe(
+      null,
+    );
+  });
+
+  it("derives an audio mime type from the filename", () => {
+    expect(mimeType("Track.MP3")).toBe("audio/mpeg");
+    expect(mimeType("Track.flac")).toBe("audio/flac");
+    expect(mimeType("Track.unknown")).toBe("application/octet-stream");
+  });
+});

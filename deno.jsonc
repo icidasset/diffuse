@@ -110,6 +110,7 @@
   "exports": {
     // .js
     "./common/atproto.js": "./src/common/atproto.js",
+    "./common/atproto/files.js": "./src/common/atproto/files.js",
     "./common/bundles.js": "./src/common/bundles.js",
     "./oauth/atproto.js": "./src/oauth/atproto.js",
     "./common/firkin/account.js": "./src/common/firkin/account.js",
@@ -154,6 +155,7 @@
     "./components/engine/repeat-shuffle/element.js": "./src/components/engine/repeat-shuffle/element.js",
     "./components/engine/scope/element.js": "./src/components/engine/scope/element.js",
     "./components/input/common.js": "./src/components/input/common.js",
+    "./components/input/atproto/element.js": "./src/components/input/atproto/element.js",
     "./components/input/firkin/element.js": "./src/components/input/firkin/element.js",
     "./components/input/firkin/worker.js": "./src/components/input/firkin/worker.js",
     "./components/input/dropbox/common.js": "./src/components/input/dropbox/common.js",
@@ -276,6 +278,7 @@
     "./components/transformer/output/refiner/initial-contents/element.js": "./src/components/transformer/output/refiner/initial-contents/element.js",
     "./components/transformer/output/refiner/path-collections/element.js": "./src/components/transformer/output/refiner/path-collections/element.js",
     "./components/transformer/output/string/json/element.js": "./src/components/transformer/output/string/json/element.js",
+    "./components/upload/atproto/element.js": "./src/components/upload/atproto/element.js",
     "./components/upload/firkin/element.js": "./src/components/upload/firkin/element.js",
     "./components/upload/firkin/worker.js": "./src/components/upload/firkin/worker.js",
     "./components/upload/dropbox/common.js": "./src/components/upload/dropbox/common.js",
