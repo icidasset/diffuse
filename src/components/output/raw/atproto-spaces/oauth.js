@@ -15,6 +15,7 @@ import {
   SPACE_TYPE,
   TRACK_BUNDLE,
 } from "./constants.js";
+import { AUDIO_MIME_TYPES } from "~/common/atproto/files.js";
 import {
   CompositeDidDocumentResolver,
   LocalActorResolver,
@@ -135,13 +136,22 @@ export const SETTINGS_SPACE_SCOPE = spacePermission({
 });
 
 /**
+ * Blob upload permissions: `application/octet-stream` for CBOR bundles and one
+ * `blob:<mime>` per audio type, because audio files are uploaded with their
+ * real MIME type so the PDS serves them with the right Content-Type.
+ */
+const BLOB_SCOPE = ["application/octet-stream", ...AUDIO_MIME_TYPES]
+  .map((type) => `blob:${type}`)
+  .join(" ");
+
+/**
  * The complete set of scopes declared in the client metadata.
  *
  * Authorization servers match requested permissions against these strings; the
  * earlier single wildcard permission was rejected with `invalid_scope`.
  */
 export const SPACES_SCOPE =
-  `atproto blob:application/octet-stream ${PERSONAL_SPACE_SCOPE} ${SHARED_SPACE_SCOPE} ${SETTINGS_SPACE_SCOPE}`;
+  `atproto ${BLOB_SCOPE} ${PERSONAL_SPACE_SCOPE} ${SHARED_SPACE_SCOPE} ${SETTINGS_SPACE_SCOPE}`;
 
 /**
  * The scope to request for a session.
@@ -150,7 +160,7 @@ export const SPACES_SCOPE =
  * @returns {string}
  */
 export function spaceScope({ target = null } = {}) {
-  return `atproto blob:application/octet-stream ${
+  return `atproto ${BLOB_SCOPE} ${
     target ? SHARED_SPACE_SCOPE : PERSONAL_SPACE_SCOPE
   } ${SETTINGS_SPACE_SCOPE}`;
 }

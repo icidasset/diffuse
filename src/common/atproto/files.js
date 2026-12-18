@@ -116,6 +116,7 @@ export function isOwnSpace(space, did) {
 /** @type {Record<string, string>} */
 const MIME_TYPES = {
   aac: "audio/aac",
+  aif: "audio/aiff",
   aiff: "audio/aiff",
   alac: "audio/mp4",
   flac: "audio/flac",
@@ -130,6 +131,9 @@ const MIME_TYPES = {
   webm: "audio/webm",
   wma: "audio/x-ms-wma",
 };
+
+/** Audio MIME types the uploader can send, as requested by OAuth blob scopes. */
+export const AUDIO_MIME_TYPES = [...new Set(Object.values(MIME_TYPES))];
 
 /**
  * @param {string} name

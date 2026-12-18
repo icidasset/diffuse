@@ -423,7 +423,12 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     const ready = await this.#ensureReady();
 
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const type = file.type || mimeType(file.name);
+    const mappedType = mimeType(file.name);
+    // Prefer the canonical MIME type for the extension so it matches the OAuth
+    // blob scopes even when browsers report variants like audio/x-m4a.
+    const type = mappedType !== "application/octet-stream"
+      ? mappedType
+      : file.type || mappedType;
     const blob = await this.#uploadBlob(ready.rpc, bytes, type);
     const cid = blob?.ref?.$link ??
       (typeof blob?.ref === "string" ? blob.ref : undefined);

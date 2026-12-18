@@ -559,7 +559,17 @@ does not include spaces.
 ### Scope
 
 ```text
-atproto blob:application/octet-stream
+atproto
+blob:application/octet-stream
+blob:audio/aac
+blob:audio/aiff
+blob:audio/mp4
+blob:audio/flac
+blob:audio/mpeg
+blob:audio/ogg
+blob:audio/wav
+blob:audio/webm
+blob:audio/x-ms-wma
 space:sh.diffuse.output.library?authority=self&skey=self
   &action=read&action=create&action=update&action=delete
   &manage=create&manage=update

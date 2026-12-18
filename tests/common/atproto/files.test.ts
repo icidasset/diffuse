@@ -2,6 +2,7 @@ import { describe, it } from "@std/testing/bdd";
 import { expect } from "@std/expect";
 
 import {
+  AUDIO_MIME_TYPES,
   buildBlobURL,
   buildFileURI,
   buildSpaceURI,
@@ -53,7 +54,10 @@ describe("common/atproto/files", () => {
   it("derives an audio mime type from the filename", () => {
     expect(mimeType("Track.MP3")).toBe("audio/mpeg");
     expect(mimeType("Track.flac")).toBe("audio/flac");
+    expect(mimeType("Track.aif")).toBe("audio/aiff");
     expect(mimeType("Track.unknown")).toBe("application/octet-stream");
+    expect(AUDIO_MIME_TYPES).toContain("audio/mpeg");
+    expect(AUDIO_MIME_TYPES).toContain("audio/x-ms-wma");
   });
 
   it("builds a public PDS blob URL for direct streaming", () => {
