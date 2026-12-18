@@ -194,6 +194,22 @@ describe("common/firkin/session", () => {
         const quotaRetry = await republishSessionDelegation(quotaSession);
         const quotaInline = quotaSession.inlineProofs;
 
+        // An inline session has nothing to republish, but a 403 can be a
+        // transient replay rejection and still gets one bounded retry.
+        const inlineSession = {
+          ...session,
+          apiBase: "https://firkin-inline.test",
+          inlineProofs: true,
+        };
+        const inlineDenied = await republishSessionDelegation(inlineSession);
+        const inlineRetry = await republishSessionDelegation(inlineSession, {
+          allowInline: true,
+        });
+        const inlineThrottled = await republishSessionDelegation(
+          inlineSession,
+          { allowInline: true },
+        );
+
         return {
           ensured,
           cached,
@@ -206,6 +222,9 @@ describe("common/firkin/session", () => {
           networkRetry,
           quotaRetry,
           quotaInline,
+          inlineDenied,
+          inlineRetry,
+          inlineThrottled,
         };
       } finally {
         globalThis.fetch = realFetch;
@@ -224,6 +243,9 @@ describe("common/firkin/session", () => {
       networkRetry: false,
       quotaRetry: true,
       quotaInline: true,
+      inlineDenied: false,
+      inlineRetry: true,
+      inlineThrottled: false,
     });
   });
 

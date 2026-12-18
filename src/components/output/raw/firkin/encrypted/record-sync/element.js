@@ -681,10 +681,15 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
     if (!isUnauthorized(err)) return;
 
-    void this.#recoverSession();
+    // A 403 can be a replay rejection on a mutation: transient, and a fresh
+    // token succeeds. An inline session has no delegation to republish, but
+    // still deserves that one retry; a 401 is a definitive auth failure.
+    const allowInline = err instanceof ApiError && err.status === 403;
+    void this.#recoverSession(allowInline);
   }
 
-  #recoverSession() {
+  /** @param {boolean} [allowInline] */
+  #recoverSession(allowInline = false) {
     this.#recovering ??= (async () => {
       const client = await getSessionClient({ cache: blockCache });
       if (!client) return { retry: false, unrecoverable: true };
@@ -692,9 +697,9 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
         return { retry: false, unrecoverable: true };
       }
 
-      const retry = await republishSessionDelegation(client.session).catch(
-        () => false,
-      );
+      const retry = await republishSessionDelegation(client.session, {
+        allowInline,
+      }).catch(() => false);
 
       return {
         retry,
@@ -748,7 +753,11 @@ class FirkinRecordSyncOutput extends BroadcastedOutputElement {
 
     this.#recoveryRetry = setTimeout(() => {
       this.#recoveryRetry = undefined;
+      if (!this.isConnected) return;
+
+      this.#invalidateListings();
       this.#catchUp();
+      void this.#pushUnpushed();
     }, RECOVERY_COOLDOWN_MS + 1_000);
   }
 

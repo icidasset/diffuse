@@ -74,14 +74,33 @@ export async function readSession() {
 }
 
 /**
+ * Serialize session writes across tabs and workers.
+ *
+ * A read-check-write is only safe when another context cannot land between
+ * the read and the write: a sign-in in one tab must never be overwritten by
+ * a publish finishing in another.
+ *
+ * @template T
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+async function withSessionLock(run) {
+  if (typeof navigator !== "undefined" && navigator.locks?.request) {
+    return await navigator.locks.request(`diffuse:idb:${IDB_SESSION}`, run);
+  }
+
+  return await run();
+}
+
+/**
  * @param {Session} session
  */
 export async function saveSession(session) {
-  await IDB.set(IDB_SESSION, session);
+  await withSessionLock(() => IDB.set(IDB_SESSION, session));
 }
 
 export async function deleteSession() {
-  await IDB.del(IDB_SESSION);
+  await withSessionLock(() => IDB.del(IDB_SESSION));
 }
 
 /**
@@ -94,12 +113,14 @@ export async function deleteSession() {
  * @param {Session} session
  */
 async function saveSessionIfCurrent(session) {
-  const stored =
-    /** @type {Session | undefined} */ (await IDB.get(IDB_SESSION));
+  await withSessionLock(async () => {
+    const stored =
+      /** @type {Session | undefined} */ (await IDB.get(IDB_SESSION));
 
-  if (!stored || stored.proofCid !== session.proofCid) return;
+    if (!stored || stored.proofCid !== session.proofCid) return;
 
-  await IDB.set(IDB_SESSION, session);
+    await IDB.set(IDB_SESSION, session);
+  });
 }
 
 /**
@@ -236,14 +257,16 @@ export async function ensureSessionDelegation(session) {
  *
  * Resolves true when the caller should retry its operation: the delegation
  * was published again, or publishing failed and the session fell back to
- * inline proofs (a shape that does not need the store).
+ * inline proofs (a shape that does not need the store). An inline session
+ * has nothing to republish, but with `allowInline` it still gets one bounded
+ * retry with a fresh token — a replay rejection (403) on a mutation is
+ * transient and succeeds once retried with a newly minted invocation.
  *
  * @param {Session} session
+ * @param {{ allowInline?: boolean }} [options]
  * @returns {Promise<boolean>}
  */
-export function republishSessionDelegation(session) {
-  if (session.inlineProofs) return Promise.resolve(false);
-
+export function republishSessionDelegation(session, options = {}) {
   const key = delegationKey(session);
 
   const pending = recoveries.get(key);
@@ -252,6 +275,13 @@ export function republishSessionDelegation(session) {
   const last = recoveryAttempts.get(key) ?? 0;
   if (Date.now() - last < RECOVERY_COOLDOWN_MS) {
     return Promise.resolve(false);
+  }
+
+  if (session.inlineProofs) {
+    if (!options.allowInline) return Promise.resolve(false);
+
+    recoveryAttempts.set(key, Date.now());
+    return Promise.resolve(true);
   }
 
   recoveryAttempts.set(key, Date.now());
