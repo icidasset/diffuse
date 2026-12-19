@@ -700,6 +700,13 @@ textarea {
       pointer-events: none;
     }
 
+    .composition-birds-svg {
+      inset: 0;
+      pointer-events: none;
+      position: absolute;
+      will-change: transform;
+    }
+
     .composition-bird {
       fill: var(--comp-bird-fill);
       stroke: var(--comp-bird-stroke);

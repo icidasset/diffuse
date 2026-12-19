@@ -626,7 +626,7 @@ function createBirdFlock({
  * @param {(point: [number, number, number]) => { x: number, y: number }} project
  * @param {number} clock
  */
-function birdPolygon(bird, project, clock) {
+function birdPath(bird, project, clock) {
   const speed = Math.hypot(bird.vx, bird.vz) || 1;
   const hx = bird.vx / speed;
   const hz = bird.vz / speed;
@@ -643,14 +643,9 @@ function birdPolygon(bird, project, clock) {
     bird.y - flap,
     bird.z - hz * s * 0.6 - hx * s * 0.8,
   ]);
-  return {
-    tip,
-    left,
-    right,
-    points: `${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${left.x.toFixed(1)},${
-      left.y.toFixed(1)
-    } ${right.x.toFixed(1)},${right.y.toFixed(1)}`,
-  };
+  return `M${tip.x.toFixed(1)} ${tip.y.toFixed(1)}L${left.x.toFixed(1)} ${
+    left.y.toFixed(1)
+  }L${right.x.toFixed(1)} ${right.y.toFixed(1)}Z`;
 }
 
 /**
@@ -1253,11 +1248,9 @@ export function facetComposition(facets) {
       point[2] * VOXEL_SCALE,
     ]);
 
-  let birdsMarkup = "";
+  let birdsPath = "";
   for (const bird of birds) {
-    const shape = birdPolygon(bird, project, flock.clock);
-    birdsMarkup +=
-      `<polygon class="composition-bird" points="${shape.points}"/>`;
+    birdsPath += birdPath(bird, project, flock.clock);
   }
 
   const angleRad = (CAMERA_ANGLE * Math.PI) / 180;
@@ -1449,11 +1442,6 @@ export function facetComposition(facets) {
       <stop offset="100%" style="stop-color:var(--comp-fire-glow);stop-opacity:0"/>
     </radialGradient>
   </defs>`;
-  const birdsOverlay =
-    `<g class="composition-overlay composition-overlay--birds" aria-hidden="true" pointer-events="none">
-    <g class="composition-birds">${birdsMarkup}</g>
-  </g>`;
-
   const faceBounds = h.getBounds(0, faces);
   // Leave a little sky around the birds as they wheel around the scene.
   const boxMinX = Math.min(faceBounds.x, bounds.minX - 8);
@@ -1470,6 +1458,14 @@ export function facetComposition(facets) {
     boxMaxX - boxMinX + PADDING * 2,
     boxMaxY - boxMinY + PADDING * 2,
   ];
+  const birdsOverlay =
+    `<svg class="composition-birds-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${
+      viewBox.join(" ")
+    }" style="width:100%; height:100%;" aria-hidden="true">
+    <g class="composition-overlay composition-overlay--birds" pointer-events="none">
+      <g class="composition-birds"><path class="composition-bird" d="${birdsPath}"/></g>
+    </g>
+  </svg>`;
 
   // Slot each campfire into the depth-sorted faces at its own depth so terrain
   // and markers occlude it correctly.
@@ -1516,7 +1512,7 @@ export function facetComposition(facets) {
     viewBox.join(" ")
   }" style="width:100%; height:100%;">${defs}<g transform="translate(0, 0)">${
     parts.join("")
-  }</g>${birdsOverlay}</svg>`;
+  }</g></svg>${birdsOverlay}`;
   const aspect = viewBox[2] / viewBox[3];
 
   const result = { svg, aspect };
@@ -1537,10 +1533,8 @@ export function animateCompositionBirds(container, facets) {
   if (!scene) return () => {};
   const group = container.querySelector(".composition-birds");
   if (!group) return () => {};
-  /** @type {Element[]} */
-  const polygons = Array.from(
-    group.querySelectorAll("polygon.composition-bird"),
-  );
+  const path = group.querySelector("path.composition-bird");
+  if (!path) return () => {};
   if (
     typeof matchMedia === "function" &&
     matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -1559,38 +1553,22 @@ export function animateCompositionBirds(container, facets) {
       point[1] * VOXEL_SCALE - (VOXEL_SCALE - 1),
       point[2] * VOXEL_SCALE,
     ]);
-  /** @param {number} count */
-  const syncPolygons = (count) => {
-    while (polygons.length < count) {
-      const polygon = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "polygon",
-      );
-      polygon.setAttribute("class", "composition-bird");
-      group.appendChild(polygon);
-      polygons.push(polygon);
-    }
-    while (polygons.length > count) polygons.pop()?.remove();
-  };
-  syncPolygons(flock.birds.length);
   let raf = 0;
   let last = 0;
   let stopped = false;
   /** @param {number} now */
   const frame = (now) => {
     if (stopped) return;
-    const dt = Math.min(0.05, (now - (last || now)) / 1000);
+    const dt = Math.min(0.1, (now - (last || now)) / 1000);
     last = now;
     flock.step(dt);
     const clock = flock.clock;
     const current = flock.birds;
-    syncPolygons(current.length);
+    let d = "";
     for (let i = 0; i < current.length; i++) {
-      polygons[i].setAttribute(
-        "points",
-        birdPolygon(current[i], project, clock).points,
-      );
+      d += birdPath(current[i], project, clock);
     }
+    path.setAttribute("d", d);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
