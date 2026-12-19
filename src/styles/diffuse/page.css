@@ -615,30 +615,62 @@ textarea {
 }
 
 .composition-view {
-  --comp-interface-front: var(--accent-twist-2);
-  --comp-interface-top: oklch(from var(--accent-twist-2) calc(l + 0.16) c h);
-  --comp-interface-side: oklch(from var(--accent-twist-2) calc(l - 0.07) c h);
+  --comp-interface-base: var(--accent-twist-2);
+  --comp-interface-front: var(--comp-interface-base);
+  --comp-interface-top: oklch(from var(--comp-interface-base) calc(l + 0.16) c h);
+  --comp-interface-side: oklch(
+    from var(--comp-interface-base) calc(l - 0.07) c h
+  );
   --comp-interface-stroke: oklch(
-    from var(--accent-twist-2) calc(l - 0.24) c h / 0.75
+    from var(--comp-interface-base) calc(l - 0.24) c h / 0.75
   );
-  --comp-interface-ghost-fill: oklch(from var(--accent-twist-2) l c h / 0.15);
-  --comp-interface-ghost-stroke: oklch(from var(--accent-twist-2) l c h / 0.7);
+  --comp-interface-ghost-fill: oklch(
+    from var(--comp-interface-base) l c h / 0.45
+  );
+  --comp-interface-ghost-stroke: oklch(
+    from var(--comp-interface-base) l c h / 0.95
+  );
 
-  --comp-feature-front: var(--accent-twist-4);
-  --comp-feature-top: oklch(from var(--accent-twist-4) calc(l + 0.16) c h);
-  --comp-feature-side: oklch(from var(--accent-twist-4) calc(l - 0.07) c h);
+  --comp-feature-base: var(--accent-twist-4);
+  --comp-feature-front: var(--comp-feature-base);
+  --comp-feature-top: oklch(from var(--comp-feature-base) calc(l + 0.16) c h);
+  --comp-feature-side: oklch(
+    from var(--comp-feature-base) calc(l - 0.07) c h
+  );
   --comp-feature-stroke: oklch(
-    from var(--accent-twist-4) calc(l - 0.24) c h / 0.75
+    from var(--comp-feature-base) calc(l - 0.24) c h / 0.75
   );
-  --comp-feature-ghost-fill: oklch(from var(--accent-twist-4) l c h / 0.15);
-  --comp-feature-ghost-stroke: oklch(from var(--accent-twist-4) l c h / 0.7);
+  --comp-feature-ghost-fill: oklch(
+    from var(--comp-feature-base) l c h / 0.45
+  );
+  --comp-feature-ghost-stroke: oklch(
+    from var(--comp-feature-base) l c h / 0.95
+  );
 
-  --comp-terrain-low: oklch(from var(--bg-color) calc(l - 0.24) 0.02 h);
-  --comp-terrain-high: oklch(from var(--bg-color) calc(l + 0.03) 0.02 h);
-  --comp-terrain-shade: oklch(from var(--bg-color) calc(l - 0.42) 0.02 h);
-  --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.22);
-  --comp-water-fill: oklch(from var(--bg-color) calc(l - 0.12) 0.03 230 / 0.55);
-  --comp-water-stroke: oklch(from var(--text-color) l c h / 0.18);
+  /* Earth palette, after the heerich terrain demo. */
+  --comp-terrain-sand: oklch(0.88 0.05 88);
+  --comp-terrain-grass: oklch(0.8 0.07 128);
+  --comp-terrain-forest: oklch(0.67 0.07 134);
+  --comp-terrain-rock: oklch(0.72 0.015 78);
+  --comp-terrain-snow: oklch(0.97 0.012 72);
+  --comp-terrain-shade: oklch(0.34 0.04 70);
+  --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.34);
+  --comp-clearing-top: oklch(0.77 0.06 72);
+  --comp-clearing-side: oklch(0.59 0.05 68);
+
+
+  --comp-fire-outer: oklch(0.62 0.17 32);
+  --comp-fire-mid: oklch(0.74 0.17 62);
+  --comp-fire-inner: oklch(0.9 0.12 92);
+  --comp-fire-glow: oklch(0.82 0.16 55);
+  --comp-fire-glow-opacity: 0.6;
+  --comp-smoke: oklch(0.54 0.015 245);
+  --comp-log: oklch(0.42 0.045 55);
+  --comp-stone-top: oklch(0.72 0.015 75);
+  --comp-stone-side: oklch(0.48 0.015 70);
+  --comp-stone-stroke: var(--comp-terrain-stroke);
+  --comp-bird-fill: oklch(0.99 0.005 90);
+  --comp-bird-stroke: oklch(from var(--text-color) l c h / 0.85);
 
   .composition-view__canvas {
     background: oklch(from var(--bg-color) calc(l - 0.025) c h);
@@ -662,6 +694,94 @@ textarea {
 
     &.is-highlighting polygon[data-facet]:not(.is-active) {
       opacity: 0.22;
+    }
+
+    .composition-overlay {
+      pointer-events: none;
+    }
+
+    .composition-bird {
+      fill: var(--comp-bird-fill);
+      stroke: var(--comp-bird-stroke);
+      stroke-linejoin: round;
+      stroke-width: 0.5;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .composition-smoke {
+      animation: composition-smoke-rise 6s ease-out infinite;
+      animation-delay: var(--smoke-delay, 0s);
+      animation-duration: var(--smoke-duration, 6s);
+      opacity: 0.85;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .composition-flame {
+      animation: composition-flame-flicker 1.1s ease-in-out infinite;
+      transform-box: fill-box;
+      transform-origin: 50% 100%;
+    }
+
+    .composition-flame--outer {
+      animation-delay: -0.2s;
+      fill: var(--comp-fire-outer);
+    }
+
+    .composition-flame--mid {
+      animation-delay: -0.55s;
+      animation-duration: 0.9s;
+      fill: var(--comp-fire-mid);
+    }
+
+    .composition-flame--inner {
+      animation-delay: -0.35s;
+      animation-duration: 0.75s;
+      fill: var(--comp-fire-inner);
+    }
+
+    .composition-ember {
+      animation: composition-ember-rise 2.6s ease-out infinite;
+      animation-delay: var(--ember-delay, 0s);
+      fill: var(--comp-fire-mid);
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .composition-log {
+      fill: none;
+      stroke: var(--comp-log);
+      stroke-linecap: round;
+      stroke-width: calc(2.6 * var(--camp-scale, 1));
+    }
+
+    .composition-stone {
+      stroke: var(--comp-stone-stroke);
+      stroke-linejoin: round;
+      stroke-width: calc(0.35 * var(--camp-scale, 1));
+    }
+
+    .composition-stone--top {
+      fill: var(--comp-stone-top);
+    }
+
+    .composition-stone--side {
+      fill: var(--comp-stone-side);
+    }
+
+    .composition-fire-glow {
+      animation: composition-glow-pulse 2.4s ease-in-out infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .composition-smoke,
+      .composition-flame,
+      .composition-ember,
+      .composition-fire-glow {
+        animation: none;
+      }
     }
 
     @media (width < 42rem) {
@@ -791,7 +911,7 @@ textarea {
   }
 
   .composition-view__swatch--neutral {
-    background-color: var(--comp-terrain-low);
+    background-color: var(--comp-terrain-grass);
     border: 1px solid var(--comp-terrain-stroke);
   }
 
@@ -801,219 +921,111 @@ textarea {
   }
 }
 
+
+@keyframes composition-smoke-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.6);
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  72% {
+    opacity: 0.8;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(var(--smoke-drift, 8px), var(--smoke-rise, -20px))
+      scale(1.3);
+  }
+}
+
+@keyframes composition-flame-flicker {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1, 1) skewX(0deg);
+  }
+
+  35% {
+    opacity: 0.9;
+    transform: scale(1.04, 0.96) skewX(-0.9deg);
+  }
+
+  70% {
+    opacity: 1;
+    transform: scale(0.96, 1.05) skewX(0.9deg);
+  }
+}
+
+@keyframes composition-ember-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.8);
+  }
+
+  20% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(var(--ember-dx, 0px), var(--ember-rise, -20px))
+      scale(0.35);
+  }
+}
+
+@keyframes composition-glow-pulse {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   .composition-view {
-    --comp-terrain-low: oklch(from var(--bg-color) l 0.01 h);
-    --comp-terrain-high: oklch(from var(--bg-color) calc(l + 0.28) 0.01 h);
-    --comp-terrain-shade: oklch(from var(--bg-color) calc(l - 0.1) 0.01 h);
-  }
-}
-
-.voxel-grid {
-  display: grid;
-  gap: var(--space-lg) var(--space-md);
-  grid-template-columns: minmax(0, 1fr);
-  list-style: none;
-  max-width: 100%;
-  padding: 0;
-
-  li::marker {
-    content: none;
-  }
-
-  @media (min-width: 42rem) {
-    grid-template-columns: repeat(
-      auto-fill,
-      minmax(min(12rem, 100%), 1fr)
+    /* Keep towers in the light-mode accent variants on the dark terrain. */
+    --comp-interface-base: oklch(
+      0.595520818778872 0.0651155417011046 241.18580587451083
     );
-  }
-}
-
-.voxel-item {
-  --voxel-stroke: oklch(from var(--grid-item-color) calc(l - 0.24) c h / 0.75);
-  --voxel-top: oklch(from var(--grid-item-color) calc(l + 0.16) c h);
-  --voxel-front: var(--grid-item-color);
-  --voxel-side: oklch(from var(--grid-item-color) calc(l - 0.07) c h);
-  --voxel-bottom: oklch(from var(--grid-item-color) calc(l - 0.16) c h);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-direction: column;
-  opacity: 1;
-  transition: border-color 250ms, opacity 250ms;
-
-  &[data-disabled] {
-    opacity: 0.4;
-
-    &:hover,
-    &:focus-within {
-      opacity: 0.7;
-    }
-  }
-
-  &:hover,
-  &:focus-within {
-    border-color: oklch(from var(--grid-item-color) l c h / 0.4);
-  }
-
-  .voxel-item__art {
-    align-items: center;
-    aspect-ratio: 5 / 4;
-    background: radial-gradient(
-      circle at 50% 75%,
-      oklch(from var(--grid-item-color) l c h / 0.09),
-      transparent 62%
+    --comp-feature-base: oklch(
+      0.49552082249860496 0.056052673525189174 11.185823191211629
     );
-    border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
-    display: flex;
-    flex: none;
-    justify-content: center;
-    min-height: 0;
-    overflow: hidden;
-    padding: var(--space-sm);
-    position: relative;
 
-    .voxel-item__sculpture {
-      height: 100%;
-      width: 100%;
+    --comp-terrain-sand: oklch(0.36 0.035 82);
+    --comp-terrain-grass: oklch(0.34 0.045 132);
+    --comp-terrain-forest: oklch(0.27 0.04 138);
+    --comp-terrain-rock: oklch(0.36 0.015 75);
+    --comp-terrain-snow: oklch(0.52 0.015 72);
+    --comp-terrain-shade: oklch(0.1 0.01 75);
+    --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.26);
+    --comp-clearing-top: oklch(0.4 0.045 72);
+    --comp-clearing-side: oklch(0.26 0.032 68);
+
+
+    --comp-fire-outer: oklch(0.64 0.17 32);
+    --comp-fire-mid: oklch(0.77 0.16 62);
+    --comp-fire-inner: oklch(0.92 0.11 92);
+    --comp-fire-glow: oklch(0.88 0.16 58);
+    --comp-fire-glow-opacity: 0.55;
+    --comp-smoke: oklch(0.58 0.012 250);
+    --comp-log: oklch(0.26 0.035 52);
+    --comp-stone-top: oklch(0.45 0.015 75);
+    --comp-stone-side: oklch(0.28 0.015 70);
+    --comp-stone-stroke: oklch(0.14 0.015 68 / 0.7);
+    --comp-bird-fill: oklch(0.97 0.01 90);
+    --comp-bird-stroke: oklch(from var(--text-color) l c h / 0.9);
+
+    .composition-fire-glow {
+      mix-blend-mode: screen;
     }
-
-    svg {
-      height: 100%;
-      transform-origin: 50% 60%;
-      transition: transform 250ms;
-      width: 100%;
-    }
-  }
-
-  &:hover .voxel-item__art svg,
-  &:focus-within .voxel-item__art svg {
-    transform: scale(1.03);
-  }
-
-  .voxel-item__footer {
-    align-items: center;
-    border-top: 1px solid var(--border-color);
-    display: flex;
-    gap: var(--space-2xs);
-    justify-content: space-between;
-    padding: var(--space-3xs) var(--space-2xs);
-  }
-
-  .voxel-item__title {
-    flex: 1;
-    font-size: var(--fs-sm);
-    min-width: 0;
-    overflow: hidden;
-
-    & > * {
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
-  .voxel-item__menu {
-    align-items: center;
-    display: flex;
-    flex: none;
-    font-size: var(--fs-sm);
-
-    hr {
-      height: var(--space-sm);
-      margin: 0;
-      width: 1px;
-    }
-
-    button,
-    .button {
-      --button-bg-opacity: 0.35;
-      align-items: center;
-      border-radius: var(--radius-sm);
-      display: flex;
-      flex: 0 0 auto;
-      justify-content: center;
-      padding: var(--space-3xs) var(--space-2xs);
-    }
-
-    &.voxel-item__menu--active {
-      button,
-      .button {
-        color: var(--grid-item-color);
-        opacity: 0.55;
-
-        &:focus,
-        &:hover {
-          opacity: 1;
-        }
-      }
-    }
-  }
-
-  .voxel-item__overlay {
-    background: oklch(from var(--bg-color) calc(l + 0.15) c h / 0.95);
-    backdrop-filter: blur(3px);
-    border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
-    color: var(--text-color);
-    display: flex;
-    flex-direction: column;
-    font-size: var(--fs-xs);
-    inset: 0;
-    opacity: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: var(--space-sm);
-    pointer-events: none;
-    position: absolute;
-    transition: opacity 180ms, visibility 180ms;
-    visibility: hidden;
-    z-index: 1;
-
-    @media (prefers-color-scheme: dark) {
-      background: oklch(from var(--bg-color) calc(l - 0.05) c h / 0.95);
-    }
-  }
-
-  .voxel-item__overlay-description {
-    p,
-    ul,
-    ol {
-      margin: 0;
-      max-width: 100%;
-      text-wrap: pretty;
-    }
-
-    & > * + * {
-      margin-top: var(--space-2xs);
-    }
-
-    ul,
-    ol {
-      padding-left: var(--space-md);
-    }
-
-    a {
-      color: var(--grid-item-color);
-      text-underline-offset: 3px;
-    }
-  }
-
-  .voxel-item__overlay-meta {
-    margin-top: auto;
-    opacity: 0.55;
-    padding-top: var(--space-2xs);
-
-    a {
-      text-underline-offset: 3px;
-    }
-  }
-
-  &:hover .voxel-item__overlay,
-  &:focus-within .voxel-item__overlay {
-    opacity: 1;
-    pointer-events: auto;
-    visibility: visible;
   }
 }
 

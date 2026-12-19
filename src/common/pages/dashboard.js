@@ -12,8 +12,10 @@ import { nothing } from "~/common/element.js";
 import { deleteFacet, toggleFacetEnabled, toggleFacetFavourite } from "./crud.js";
 import { output } from "./output.js";
 import { openAddFromURIModal } from "./from-uri.js";
-import { facetSculpture } from "./dashboard-voxel.js";
-import { facetComposition } from "./dashboard-composition.js";
+import {
+  animateCompositionBirds,
+  facetComposition,
+} from "./dashboard-composition.js";
 
 // Signals
 const FILTER_STORAGE_KEY = "diffuse/dashboard/filter";
@@ -44,16 +46,15 @@ effect(() => {
 const VIEW_STORAGE_KEY = "diffuse/dashboard/view";
 const VIEW_OPTIONS = [
   { value: "grid", label: "Grid", icon: "ph-bold ph-grid-four" },
-  { value: "voxel", label: "Voxel", icon: "ph-bold ph-cube" },
-  { value: "composition", label: "Composition", icon: "ph-bold ph-buildings" },
+  {
+    value: "composition",
+    label: "Composition",
+    icon: "ph-bold ph-tent",
+  },
 ];
 const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
 const activeView = signal(
-  storedView === "composition"
-    ? "composition"
-    : storedView === "voxel" || storedView === "minimal"
-    ? "voxel"
-    : "grid",
+  storedView === "composition" ? "composition" : "grid",
 );
 
 effect(() => {
@@ -100,8 +101,19 @@ const emptyFacetsList = () =>
 /** @type {() => void | undefined} */
 let stopMonitor;
 
+/** @type {(() => void) | null} */
+let stopCompositionBirds = null;
+
+function stopCompositionAnimation() {
+  if (stopCompositionBirds) {
+    stopCompositionBirds();
+    stopCompositionBirds = null;
+  }
+}
+
 /** */
 export async function renderList() {
+  stopCompositionAnimation();
   if (stopMonitor) stopMonitor();
   activeFilter.set((() => {
     const param = new URL(location.href).searchParams.get("filter");
@@ -136,6 +148,7 @@ export async function renderList() {
  * @param {HTMLElement} listEl
  */
 function _renderList(output, listEl) {
+  stopCompositionAnimation();
   const facetsCol = output.facets.collection();
 
   if (facetsCol.state !== "loaded") {
@@ -152,7 +165,6 @@ function _renderList(output, listEl) {
 
   const filter = activeFilter.get();
   const view = activeView.get();
-  const voxel = view === "voxel";
   const composition = view === "composition";
 
   /** @param {Facet} a @param {Facet} b */
@@ -399,68 +411,13 @@ function _renderList(output, listEl) {
       );
     });
 
-  /** @param {Facet[]} items */
-  const renderVoxelItems = (items) =>
-    items.map((c) => {
-      const color = FacetCategory.color(c);
-      const hasDescription = !!c.description?.trim().length;
-
-      return keyed(
-        c.id,
-        html`
-          <li
-            class="voxel-item"
-            style="--grid-item-color: ${color}"
-            ?data-disabled="${!(c.enabled ?? true)}"
-            aria-describedby="voxel-overlay-${c.id}"
-          >
-            <div class="voxel-item__art">
-              <div class="voxel-item__sculpture" aria-hidden="true">
-                ${unsafeHTML(facetSculpture(c))}
-              </div>
-              <div
-                class="voxel-item__overlay"
-                id="voxel-overlay-${c.id}"
-                role="tooltip"
-              >
-                ${hasDescription
-                  ? html`
-                    <div class="voxel-item__overlay-description">
-                      ${renderDescription(c)}
-                    </div>
-                  `
-                  : nothing}
-                <div class="voxel-item__overlay-meta">
-                  ${renderMeta(c)}
-                </div>
-              </div>
-            </div>
-            <div class="voxel-item__footer">
-              <div class="voxel-item__title" style="color: ${color}">
-                ${renderTitle(c)}
-              </div>
-              <div class="voxel-item__menu ${classMap({
-                "voxel-item__menu--active": c.enabled ?? true,
-              })}">
-                ${renderMenu(c)}
-              </div>
-            </div>
-          </li>
-        `,
-      );
-    });
-
   const collapsed = unfavouriteCollapsed.get() && favouriteCol.length > 0;
 
   /** @param {Facet[]} items */
   const renderGroup = (items) =>
-    voxel
-      ? html`
-        <ul class="voxel-grid" style="margin: 0">${renderVoxelItems(items)}</ul>
-      `
-      : html`
-        <ul class="grid" style="margin: 0">${renderItems(items)}</ul>
-      `;
+    html`
+      <ul class="grid" style="margin: 0">${renderItems(items)}</ul>
+    `;
 
   /** @param {Facet[]} items */
   const renderComposition = (items) => {
@@ -679,6 +636,10 @@ function _renderList(output, listEl) {
     `;
 
   render(h, listEl);
+
+  if (composition && col.length) {
+    stopCompositionBirds = animateCompositionBirds(listEl, col);
+  }
 
   setTimeout(() => {
     /** @type {HTMLElement | null} */
