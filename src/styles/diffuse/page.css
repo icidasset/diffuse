@@ -671,9 +671,18 @@ textarea {
   --comp-stone-stroke: var(--comp-terrain-stroke);
   --comp-bird-fill: oklch(0.99 0.005 90);
   --comp-bird-stroke: oklch(from var(--text-color) l c h / 0.85);
+  --comp-canvas-bg: oklch(from var(--bg-color) calc(l - 0.025) c h);
+  --comp-sign-post: oklch(0.43 0.055 55);
+  --comp-sign-board: oklch(0.5 0.06 58);
+  --comp-sign-grain: oklch(0.67 0.06 68 / 0.5);
+  --comp-sign-stroke: oklch(0.3 0.04 50 / 0.85);
+  --comp-sign-ink: oklch(0.97 0.008 90);
+  --comp-sign-nail: oklch(0.24 0.02 50);
+  --comp-lens-ring: oklch(0.36 0.035 60 / 0.9);
+  --comp-lens-handle: oklch(0.36 0.035 60 / 0.9);
 
   .composition-view__canvas {
-    background: oklch(from var(--bg-color) calc(l - 0.025) c h);
+    background: var(--comp-canvas-bg);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     overflow: hidden;
@@ -705,6 +714,39 @@ textarea {
       pointer-events: none;
       position: absolute;
       will-change: transform;
+    }
+
+    .composition-signs-svg {
+      inset: 0;
+      pointer-events: none;
+      position: absolute;
+    }
+
+    .composition-lens {
+      opacity: 0;
+      transition: opacity 140ms ease;
+    }
+
+    .composition-lens.is-visible {
+      opacity: 1;
+    }
+
+    .composition-lens__glass {
+      fill: var(--comp-canvas-bg);
+    }
+
+    .composition-lens__ring {
+      fill: none;
+      stroke: var(--comp-lens-ring);
+      stroke-width: 1.8;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .composition-lens__handle {
+      stroke: var(--comp-lens-handle);
+      stroke-linecap: round;
+      stroke-width: 2.4;
+      vector-effect: non-scaling-stroke;
     }
 
     .composition-bird {
@@ -1029,6 +1071,14 @@ textarea {
     --comp-stone-stroke: oklch(0.14 0.015 68 / 0.7);
     --comp-bird-fill: oklch(0.97 0.01 90);
     --comp-bird-stroke: oklch(from var(--text-color) l c h / 0.9);
+    --comp-sign-post: oklch(0.36 0.04 55);
+    --comp-sign-board: oklch(0.43 0.045 58);
+    --comp-sign-grain: oklch(0.57 0.05 68 / 0.45);
+    --comp-sign-stroke: oklch(0.18 0.02 50 / 0.9);
+    --comp-sign-ink: oklch(0.92 0.01 90);
+    --comp-sign-nail: oklch(0.16 0.01 50);
+    --comp-lens-ring: oklch(0.82 0.03 85 / 0.85);
+    --comp-lens-handle: oklch(0.82 0.03 85 / 0.85);
 
     .composition-fire-glow {
       mix-blend-mode: screen;

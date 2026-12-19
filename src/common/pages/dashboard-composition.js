@@ -13,6 +13,58 @@ function hashString(value) {
   return hash >>> 0;
 }
 
+/** @param {string} value */
+function escapeXml(value) {
+  return value.replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&apos;";
+    }
+  });
+}
+
+/**
+ * @param {string} name
+ * @param {number} maxChars
+ * @returns {string[]}
+ */
+function wrapSignName(name, maxChars) {
+  /** @type {string[]} */
+  const lines = [];
+  let current = "";
+  for (const word of name.split(/\s+/).filter(Boolean)) {
+    if (!current) {
+      current = word;
+    } else if ((current + " " + word).length <= maxChars) {
+      current += " " + word;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  /** @type {string[]} */
+  const wrapped = [];
+  for (const line of lines) {
+    if (line.length <= maxChars) {
+      wrapped.push(line);
+      continue;
+    }
+    for (let i = 0; i < line.length; i += maxChars) {
+      wrapped.push(line.slice(i, i + maxChars));
+    }
+  }
+  return wrapped.length ? wrapped : [name];
+}
+
 /**
  * Deterministic PRNG (mulberry32).
  * @param {number} seed
@@ -1315,11 +1367,11 @@ export function facetComposition(facets) {
         return points.trim();
       };
       campMarkup +=
-        `<polygon class="composition-stone composition-stone--side" points="${
+        `<polygon class="composition-stone composition-stone--side" style="fill:var(--comp-stone-side);stroke:var(--comp-stone-stroke);stroke-width:0.035;stroke-linejoin:round" points="${
           stonePoints(0.02, radius * 1.08)
         }"/>`;
       campMarkup +=
-        `<polygon class="composition-stone composition-stone--top" points="${
+        `<polygon class="composition-stone composition-stone--top" style="fill:var(--comp-stone-top);stroke:var(--comp-stone-stroke);stroke-width:0.035;stroke-linejoin:round" points="${
           stonePoints(0.14, radius)
         }"/>`;
     }
@@ -1334,9 +1386,10 @@ export function facetComposition(facets) {
       const b = campPoint(x1, z1, lift);
       track(a.x, a.y);
       track(b.x, b.y);
-      campMarkup += `<path class="composition-log" d="M${a.x.toFixed(1)} ${
-        a.y.toFixed(1)
-      }L${b.x.toFixed(1)} ${b.y.toFixed(1)}"/>`;
+      campMarkup +=
+        `<path class="composition-log" style="fill:none;stroke:var(--comp-log);stroke-linecap:round;stroke-width:0.26" d="M${
+          a.x.toFixed(1)
+        } ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}"/>`;
     }
 
     const fireBase = campPoint(0, 0, 0.28);
@@ -1351,9 +1404,9 @@ export function facetComposition(facets) {
     campMarkup += `<g class="composition-fire" transform="translate(${
       fireBase.x.toFixed(1)
     }, ${fireBase.y.toFixed(1)}) scale(${CAMPFIRE_SCALE})">
-    <path class="composition-flame composition-flame--outer" d="M 0 2 C -7 2 -11 -2 -11 -9 C -11 -16 -6 -19 -6 -25 C -6 -30 -4 -34 -1 -39 C 1 -34 1 -30 2 -25 C 4 -29 5 -32 6 -36 C 9 -30 12 -24 12 -16 C 12 -8 9 -3 5 0 C 3 2 1 2 0 2 Z"/>
-    <path class="composition-flame composition-flame--mid" d="M 0 1 C -5 1 -8 -3 -7 -8 C -7 -14 -3 -16 -3 -21 C -3 -25 -1 -28 0 -31 C 2 -27 3 -23 4 -19 C 5 -22 7 -24 8 -27 C 10 -22 8 -14 7 -10 C 6 -5 4 -1 1 1 Z"/>
-    <path class="composition-flame composition-flame--inner" d="M 0 0 C -3 0 -4 -3 -4 -6 C -4 -10 -1 -12 -1 -16 C -1 -19 0 -21 1 -23 C 2 -20 3 -17 3 -14 C 4 -16 5 -18 6 -20 C 6 -15 4 -9 3 -5 C 2 -2 1 0 0 0 Z"/>
+    <path class="composition-flame composition-flame--outer" style="fill:var(--comp-fire-outer)" d="M 0 2 C -7 2 -11 -2 -11 -9 C -11 -16 -6 -19 -6 -25 C -6 -30 -4 -34 -1 -39 C 1 -34 1 -30 2 -25 C 4 -29 5 -32 6 -36 C 9 -30 12 -24 12 -16 C 12 -8 9 -3 5 0 C 3 2 1 2 0 2 Z"/>
+    <path class="composition-flame composition-flame--mid" style="fill:var(--comp-fire-mid)" d="M 0 1 C -5 1 -8 -3 -7 -8 C -7 -14 -3 -16 -3 -21 C -3 -25 -1 -28 0 -31 C 2 -27 3 -23 4 -19 C 5 -22 7 -24 8 -27 C 10 -22 8 -14 7 -10 C 6 -5 4 -1 1 1 Z"/>
+    <path class="composition-flame composition-flame--inner" style="fill:var(--comp-fire-inner)" d="M 0 0 C -3 0 -4 -3 -4 -6 C -4 -10 -1 -12 -1 -16 C -1 -19 0 -21 1 -23 C 2 -20 3 -17 3 -14 C 4 -16 5 -18 6 -20 C 6 -15 4 -9 3 -5 C 2 -2 1 0 0 0 Z"/>
   </g>`;
 
     const embers = [
@@ -1379,7 +1432,7 @@ export function facetComposition(facets) {
         (fireBase.x + ex * CAMPFIRE_SCALE).toFixed(1)
       }" cy="${(fireBase.y + ey * CAMPFIRE_SCALE).toFixed(1)}" r="${
         (er * CAMPFIRE_SCALE).toFixed(2)
-      }" style="--ember-dx:${
+      }" style="fill:var(--comp-fire-mid);--ember-dx:${
         (edx * 3 * CAMPFIRE_SCALE).toFixed(1)
       }px;--ember-rise:${(-20 * CAMPFIRE_SCALE).toFixed(1)}px;--ember-delay:-${
         (i * 0.47).toFixed(2)
@@ -1431,6 +1484,118 @@ export function facetComposition(facets) {
   }
   fireGroups.sort((a, b) => b.depth - a.depth);
 
+  // Tiny wooden signposts beside each marker; the lens overlay enlarges them.
+  const signpostId = hashString(`signs:${key}`).toString(36);
+  const signsLayerId = `composition-signs-${signpostId}`;
+  const lensClipId = `composition-lens-clip-${signpostId}`;
+  const sceneLayerId = `composition-scene-${signpostId}`;
+  const birdsLayerId = `composition-birds-${signpostId}`;
+  let signsMarkup = "";
+  for (const pad of pads) {
+    const { placement } = pad;
+    const cells = markerCells(placement);
+    let minCellX = Infinity;
+    let maxCellX = -Infinity;
+    let minCellZ = Infinity;
+    let maxCellZ = -Infinity;
+    for (const [x, z] of cells) {
+      if (x < minCellX) minCellX = x;
+      if (x + 1 > maxCellX) maxCellX = x + 1;
+      if (z < minCellZ) minCellZ = z;
+      if (z + 1 > maxCellZ) maxCellZ = z + 1;
+    }
+    const midX = (minCellX + maxCellX) / 2;
+    const midZ = (minCellZ + maxCellZ) / 2;
+    const hash = hashString(`${placement.kind}:${placement.facet.id}`);
+    /** @type {[number, number][]} */
+    const candidates = ((hash >>> 12) & 1) === 0
+      ? [[maxCellX + 0.6, midZ], [midX, minCellZ - 0.6]]
+      : [[midX, minCellZ - 0.6], [maxCellX + 0.6, midZ]];
+    /** @param {[number, number]} point */
+    const clearOfFires = ([bx, bz]) =>
+      campfires.every((fire) =>
+        Math.hypot(bx - (fire.x + 0.5), bz - (fire.z + 0.5)) > 0.8
+      );
+    const [signX, signZ] = candidates.find(clearOfFires) ?? candidates[0];
+    const gx = Math.floor(signX);
+    const gz = Math.floor(signZ);
+    const tx = signX - gx;
+    const tz = signZ - gz;
+    const l00 = getCorner(gx, gz);
+    const l10 = getCorner(gx + 1, gz);
+    const l01 = getCorner(gx, gz + 1);
+    const l11 = getCorner(gx + 1, gz + 1);
+    const groundLevel = (l00 * (1 - tx) + l10 * tx) * (1 - tz) +
+      (l01 * (1 - tx) + l11 * tx) * tz;
+    const groundY = MAX_LEVEL + 1 - groundLevel;
+    const base = h.project([signX, groundY, signZ]);
+    const postTop = h.project([signX, groundY - 2.15, signZ]);
+    const name = placement.facet.name ?? placement.facet.id;
+    const lines = wrapSignName(name.toUpperCase(), 14);
+    const fontSize = 2.3;
+    const plankHeight = fontSize * 1.42;
+    const plankGap = 0.7;
+    const postWidth = 1.8;
+    const postLeft = base.x - postWidth / 2;
+    const postBaseY = base.y + 0.5;
+    const postTopY = postTop.y;
+    const firstPlankTop = postTopY + 1.3;
+    const tilts = [0, -2.2, 0.9, 2.1];
+    const tiltOffset = (hash >>> 13) & 1;
+    track(base.x - postWidth - 0.5, postTopY - 0.5);
+    track(base.x + postWidth + 0.5, postBaseY + 0.5);
+    let planksMarkup = "";
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const width = Math.max(6.5, line.length * fontSize * 0.68 + 2.4);
+      const plankTop = firstPlankTop + i * (plankHeight + plankGap);
+      const plankX = base.x - width / 2;
+      const centerY = plankTop + plankHeight / 2;
+      const tilt = tilts[(i + tiltOffset) % tilts.length];
+      track(plankX - 1.4, plankTop - 1.4);
+      track(plankX + width + 1.4, plankTop + plankHeight + 1.4);
+      const textY = centerY + fontSize * 0.36;
+      const grainA = plankTop + plankHeight * 0.28;
+      const grainB = plankTop + plankHeight * 0.74;
+      planksMarkup += `<g transform="rotate(${tilt} ${base.x.toFixed(1)} ${
+        centerY.toFixed(1)
+      })">
+        <rect class="composition-sign-board" style="fill:var(--comp-sign-board);stroke:var(--comp-sign-stroke);stroke-width:0.28" x="${
+        plankX.toFixed(1)
+      }" y="${plankTop.toFixed(1)}" width="${width.toFixed(1)}" height="${
+        plankHeight.toFixed(1)
+      }" rx="0.25"/>
+        <path class="composition-sign-grain" style="fill:none;stroke:var(--comp-sign-grain);stroke-width:0.16;stroke-linecap:round" d="M${
+        (plankX + 1).toFixed(1)
+      } ${grainA.toFixed(1)}Q${base.x.toFixed(1)} ${
+        (grainA - 0.45).toFixed(1)
+      } ${(plankX + width - 1).toFixed(1)} ${(grainA + 0.15).toFixed(1)}"/>
+        <path class="composition-sign-grain" style="fill:none;stroke:var(--comp-sign-grain);stroke-width:0.14;stroke-linecap:round" d="M${
+        (plankX + 1.4).toFixed(1)
+      } ${grainB.toFixed(1)}Q${base.x.toFixed(1)} ${
+        (grainB - 0.35).toFixed(1)
+      } ${(plankX + width - 1.2).toFixed(1)} ${(grainB + 0.1).toFixed(1)}"/>
+        <circle class="composition-sign-nail" style="fill:var(--comp-sign-nail)" cx="${
+        base.x.toFixed(1)
+      }" cy="${(plankTop + 0.52).toFixed(1)}" r="0.2"/>
+        <circle class="composition-sign-nail" style="fill:var(--comp-sign-nail)" cx="${
+        base.x.toFixed(1)
+      }" cy="${(plankTop + plankHeight - 0.52).toFixed(1)}" r="0.2"/>
+        <text class="composition-sign-text" style="fill:var(--comp-sign-ink);font-family:ui-sans-serif,system-ui,sans-serif;font-size:${fontSize}px;font-weight:700;letter-spacing:0.05em" x="${
+        base.x.toFixed(1)
+      }" y="${textY.toFixed(1)}" text-anchor="middle">${escapeXml(line)}</text>
+      </g>`;
+    }
+    signsMarkup += `<g class="composition-sign">
+      <rect class="composition-sign-post" style="fill:var(--comp-sign-post);stroke:var(--comp-sign-stroke);stroke-width:0.3" x="${
+      postLeft.toFixed(1)
+    }" y="${postTopY.toFixed(1)}" width="${postWidth.toFixed(1)}" height="${
+      (postBaseY - postTopY).toFixed(1)
+    }" rx="${(postWidth * 0.35).toFixed(1)}"/>
+      ${planksMarkup}
+    </g>`;
+  }
+
   const defs = `<defs>
     <radialGradient id="comp-smoke">
       <stop offset="0%" style="stop-color:var(--comp-smoke);stop-opacity:1"/>
@@ -1463,7 +1628,32 @@ export function facetComposition(facets) {
       viewBox.join(" ")
     }" style="width:100%; height:100%;" aria-hidden="true">
     <g class="composition-overlay composition-overlay--birds" pointer-events="none">
-      <g class="composition-birds"><path class="composition-bird" d="${birdsPath}"/></g>
+      <g class="composition-birds"><path id="${birdsLayerId}" class="composition-bird" style="fill:var(--comp-bird-fill);stroke:var(--comp-bird-stroke);stroke-linejoin:round;stroke-width:0.5;vector-effect:non-scaling-stroke" d="${birdsPath}"/></g>
+    </g>
+  </svg>`;
+  const signsSvg =
+    `<svg class="composition-signs-svg" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${
+      viewBox.join(" ")
+    }" style="width:100%; height:100%;" aria-hidden="true">
+    <defs>
+      <clipPath id="${lensClipId}" clipPathUnits="userSpaceOnUse">
+        <circle cx="0" cy="0" r="1"/>
+      </clipPath>
+    </defs>
+    <g id="${signsLayerId}" class="composition-signs">${signsMarkup}</g>
+    <g class="composition-lens">
+      <g class="composition-lens__body">
+        <circle class="composition-lens__glass" cx="0" cy="0" r="1"/>
+        <g clip-path="url(#${lensClipId})">
+          <g class="composition-lens__content">
+            <use href="#${sceneLayerId}" xlink:href="#${sceneLayerId}"/>
+            <use href="#${birdsLayerId}" xlink:href="#${birdsLayerId}"/>
+            <use href="#${signsLayerId}" xlink:href="#${signsLayerId}"/>
+          </g>
+        </g>
+        <circle class="composition-lens__ring" cx="0" cy="0" r="1"/>
+        <line class="composition-lens__handle" x1="0.72" y1="0.72" x2="1.4" y2="1.4"/>
+      </g>
     </g>
   </svg>`;
 
@@ -1508,16 +1698,70 @@ export function facetComposition(facets) {
   }
   while (faceIndex < faces.length) chunk.push(faces[faceIndex++]);
   if (chunk.length) parts.push(renderFaces(chunk));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${
-    viewBox.join(" ")
-  }" style="width:100%; height:100%;">${defs}<g transform="translate(0, 0)">${
-    parts.join("")
-  }</g></svg>${birdsOverlay}`;
+  const svg =
+    `<svg class="composition-scene-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${
+      viewBox.join(" ")
+    }" style="width:100%; height:100%;">${defs}<g id="${sceneLayerId}" transform="translate(0, 0)">${
+      parts.join("")
+    }</g></svg>${birdsOverlay}${signsSvg}`;
   const aspect = viewBox[2] / viewBox[3];
 
   const result = { svg, aspect };
   cache = { key, result, scene: flockOptions };
   return result;
+}
+
+const LENS_ZOOM = 2.4;
+const LENS_RADIUS_PX = 74;
+
+/**
+ * Move and show the signpost magnifying lens under a pointer.
+ * @param {HTMLElement} container
+ * @param {number} clientX
+ * @param {number} clientY
+ */
+export function updateCompositionLens(container, clientX, clientY) {
+  const svg = container.querySelector(".composition-signs-svg");
+  const lens = container.querySelector(".composition-lens");
+  const body = container.querySelector(".composition-lens__body");
+  const content = container.querySelector(".composition-lens__content");
+  if (!svg || !lens || !body || !content) return;
+  const rect = svg.getBoundingClientRect();
+  if (
+    !rect.width || !rect.height ||
+    clientX < rect.left || clientX > rect.right ||
+    clientY < rect.top || clientY > rect.bottom
+  ) {
+    lens.classList.remove("is-visible");
+    return;
+  }
+  const parts = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/)
+    .map(Number);
+  if (parts.length !== 4 || parts.some((value) => !Number.isFinite(value))) {
+    return;
+  }
+  const [vx, vy, vw, vh] = parts;
+  const pxPerUnit = rect.width / vw;
+  const radius = LENS_RADIUS_PX / pxPerUnit;
+  const x = vx + ((clientX - rect.left) / rect.width) * vw;
+  const y = vy + ((clientY - rect.top) / rect.height) * vh;
+  body.setAttribute(
+    "transform",
+    `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${radius.toFixed(3)})`,
+  );
+  content.setAttribute(
+    "transform",
+    `scale(${(LENS_ZOOM / radius).toFixed(5)}) translate(${(-x).toFixed(2)} ${
+      (-y).toFixed(2)
+    })`,
+  );
+  lens.classList.add("is-visible");
+}
+
+/** @param {HTMLElement} container */
+export function hideCompositionLens(container) {
+  const lens = container.querySelector(".composition-lens");
+  if (lens) lens.classList.remove("is-visible");
 }
 
 /**

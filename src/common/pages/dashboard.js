@@ -15,6 +15,8 @@ import { openAddFromURIModal } from "./from-uri.js";
 import {
   animateCompositionBirds,
   facetComposition,
+  hideCompositionLens,
+  updateCompositionLens,
 } from "./dashboard-composition.js";
 
 // Signals
@@ -483,9 +485,10 @@ function _renderList(output, listEl) {
       }
     };
 
-    /** @param {Event} event */
+    /** @param {PointerEvent} event */
     const onCompositionMove = (event) => {
       const canvas = /** @type {HTMLElement} */ (event.currentTarget);
+      updateCompositionLens(canvas, event.clientX, event.clientY);
       const target = event.target instanceof Element
         ? event.target.closest("polygon[data-facet]")
         : null;
@@ -516,7 +519,9 @@ function _renderList(output, listEl) {
 
     /** @param {Event} event */
     const onCompositionLeave = (event) => {
-      clearCompositionHover(/** @type {HTMLElement} */ (event.currentTarget));
+      const canvas = /** @type {HTMLElement} */ (event.currentTarget);
+      clearCompositionHover(canvas);
+      hideCompositionLens(canvas);
     };
 
     /** @param {MouseEvent} event */
@@ -527,7 +532,9 @@ function _renderList(output, listEl) {
       const id = target?.getAttribute("data-facet");
       const facet = id ? facetMap.get(id) : undefined;
       if (!facet) return;
-      clearCompositionHover(/** @type {HTMLElement} */ (event.currentTarget));
+      const canvas = /** @type {HTMLElement} */ (event.currentTarget);
+      clearCompositionHover(canvas);
+      hideCompositionLens(canvas);
 
       if (event.shiftKey || facet.kind === "prelude") {
         toggleFacetEnabled({ id: facet.id })();
