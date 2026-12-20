@@ -899,6 +899,10 @@ textarea {
     border: 1px solid var(--comp-terrain-stroke);
   }
 
+  .composition-view__swatch--favourite {
+    background-color: var(--text-color);
+  }
+
   .composition-view__swatch--ghost {
     background-color: transparent;
     border: 1px dashed currentColor;

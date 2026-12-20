@@ -441,6 +441,7 @@ function _renderList(output, listEl) {
     const interfacesCount = items.filter((c) => c.kind !== "prelude").length;
     const featuresCount = items.length - interfacesCount;
     const disabledCount = items.filter((c) => c.enabled === false).length;
+    const favouritesCount = items.filter((c) => c.favourite === true).length;
     const facetMap = new Map(items.map((c) => [c.id, c]));
     /** @type {string | null} */
     let hoveredId = null;
@@ -609,6 +610,17 @@ function _renderList(output, listEl) {
             ></span>
             Terrain
           </span>
+          ${favouritesCount
+            ? html`
+              <span class="composition-view__legend-item">
+                <span
+                  class="composition-view__swatch composition-view__swatch--favourite"
+                ></span>
+                Favourites
+                <span class="composition-view__count">${favouritesCount}</span>
+              </span>
+            `
+            : nothing}
           ${disabledCount
             ? html`
               <span class="composition-view__legend-item">
