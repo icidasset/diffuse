@@ -8,6 +8,7 @@ import {
   buildSpaceURI,
   getATProtoSpacesOutput,
   isOwnSpace,
+  mimeType,
   parseFileURI,
   parseSourceURI,
   SCHEME,
@@ -226,7 +227,11 @@ export async function resolve({ uri }) {
 
     const record = await out.getAudioFileRecord(file.rkey, file.repo);
     const url = await out.getAudioFileURL(record.cid, file.repo);
-    return { url, expiresAt: Infinity };
+    return {
+      url,
+      expiresAt: Infinity,
+      mimeType: record.mimeType || mimeType(record.name),
+    };
   } catch {
     return undefined;
   }

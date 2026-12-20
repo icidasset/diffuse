@@ -54,7 +54,7 @@ export async function get({ data: track, ports }) {
       filename,
       includeArtwork: true,
       stream: "stream" in resGet ? resGet.stream : undefined,
-      mimeType: "stream" in resGet ? resGet.mimeType : undefined,
+      mimeType: "mimeType" in resGet ? resGet.mimeType : undefined,
       urls: "url" in resGet
         ? {
           get: resGet.url,

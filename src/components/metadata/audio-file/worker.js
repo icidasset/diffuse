@@ -49,7 +49,7 @@ export async function patch({ data: track, ports }) {
     const { stats, tags } = await musicMetadataTags({
       filename,
       stream: "stream" in resGet ? resGet.stream : undefined,
-      mimeType: "stream" in resGet ? resGet.mimeType : undefined,
+      mimeType: "mimeType" in resGet ? resGet.mimeType : undefined,
       urls: "url" in resGet
         ? {
           get: resGet.url,

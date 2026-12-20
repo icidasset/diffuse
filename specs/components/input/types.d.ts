@@ -56,6 +56,12 @@ export type ResolvedUri = undefined | ResolveUriAsUrl | ResolveUriAsStream;
 export type ResolveUriAsUrl = {
   expiresAt: number;
   url: string;
+
+  /**
+   * MIME type hint when the URL itself doesn't preserve it (e.g. a PDS blob
+   * endpoint whose filename is an opaque record key).
+   */
+  mimeType?: string;
 };
 
 export type ResolveUriAsStream = {

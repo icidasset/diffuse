@@ -1,4 +1,8 @@
-import { parseBuffer, parseFromTokenizer, parseWebStream } from "music-metadata";
+import {
+  parseBuffer,
+  parseFromTokenizer,
+  parseWebStream,
+} from "music-metadata";
 import * as URI from "fast-uri";
 import { HttpClient } from "@tokenizer/http";
 import { tokenizer as rangeTokenizer } from "@tokenizer/range";
@@ -49,13 +53,134 @@ const MIME_TO_EXT = {
   "audio/dsf": "dsf",
 };
 
+const AUDIO_EXTENSIONS = new Set(Object.values(MIME_TO_EXT));
+
 /**
  * @param {string | undefined} mimeType
  * @returns {string | undefined}
  */
 function mimeTypeToPath(mimeType) {
-  const ext = mimeType && MIME_TO_EXT[mimeType];
+  const normalized = mimeType?.split(";", 1)[0].trim().toLowerCase();
+  const ext = normalized && MIME_TO_EXT[normalized];
   return ext ? `file.${ext}` : undefined;
+}
+
+/**
+ * @param {string | undefined} value
+ * @returns {string | undefined}
+ */
+function normalizeMimeType(value) {
+  const normalized = value?.split(";", 1)[0].trim().toLowerCase();
+  return normalized || undefined;
+}
+
+/**
+ * @param {string | undefined} hint
+ * @param {string | undefined} header
+ * @returns {string | undefined}
+ */
+function preferredMimeType(hint, header) {
+  const normalizedHint = normalizeMimeType(hint);
+  const normalizedHeader = normalizeMimeType(header);
+
+  if (normalizedHint && normalizedHint !== "application/octet-stream") {
+    return normalizedHint;
+  }
+  if (normalizedHeader && normalizedHeader !== "application/octet-stream") {
+    return normalizedHeader;
+  }
+  return normalizedHint ?? normalizedHeader;
+}
+
+/**
+ * Only accept filenames with a recognised audio extension. Track URIs may end
+ * in an opaque rkey (Atmosphere) or a URL endpoint name
+ * (`com.atproto.sync.getBlob`), neither of which identifies the parser.
+ *
+ * @param {string | undefined} name
+ * @returns {string | undefined}
+ */
+function audioPathHint(name) {
+  if (!name) return undefined;
+  const clean = name.split(/[?#]/, 1)[0];
+  const dot = clean.lastIndexOf(".");
+  if (dot <= 0) return undefined;
+  const ext = clean.slice(dot + 1).toLowerCase();
+  return AUDIO_EXTENSIONS.has(ext) ? clean : undefined;
+}
+
+/**
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isRangeUnsupportedError(err) {
+  return err instanceof Error &&
+    (err.message === "Server does not accept partial requests" ||
+      err.message === "Failed to resolve content range (file size)" ||
+      err.message === "Could not determine file-size from HTTP response");
+}
+
+/**
+ * Some servers honour `Range` without advertising `Accept-Ranges: bytes` on
+ * HEAD (notably AT Protocol PDS blob responses). Probe with a one-byte range
+ * request before giving up on partial reads.
+ *
+ * @param {string} url
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{ size?: number; mimeType?: string } | null>}
+ */
+async function probeRangeSupport(url, signal) {
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Range: "bytes=0-0" },
+      signal,
+    });
+    const contentRange = response.headers.get("content-range");
+    const mimeType = response.headers.get("content-type") ?? undefined;
+    response.body?.cancel().catch(() => {});
+
+    if (response.status !== 206 || !contentRange) return null;
+
+    const match = /^bytes \d+-\d+\/(\d+)$/i.exec(contentRange.trim());
+    return {
+      size: match ? Number.parseInt(match[1], 10) : undefined,
+      mimeType,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extract metadata from a URL that doesn't support Range requests with one
+ * streaming GET.
+ *
+ * @param {string} url
+ * @param {{ filename?: string; urlFilename?: string; mimeType?: string; includeArtwork?: boolean; signal?: AbortSignal }} options
+ * @returns {Promise<any>}
+ */
+async function parseUrlStream(url, options) {
+  const response = await fetch(url, { signal: options.signal });
+  if (!response.ok) {
+    throw new Error(`Metadata request failed with HTTP ${response.status}`);
+  }
+
+  const mimeType = preferredMimeType(
+    options.mimeType,
+    response.headers.get("content-type") ?? undefined,
+  );
+  const path = audioPathHint(options.filename) ||
+    audioPathHint(options.urlFilename) || mimeTypeToPath(mimeType);
+
+  return await parseWebStream(
+    /** @type {ReadableStream} */ (response.body),
+    {
+      ...(mimeType ? { mimeType } : {}),
+      ...(path ? { path } : {}),
+    },
+    { skipCovers: !options.includeArtwork },
+  );
 }
 
 /**
@@ -111,37 +236,81 @@ export async function musicMetadataTags({
     // overriding it to `true` on a server that does NOT actually support ranges
     // makes `@tokenizer/range` read the whole stream to locate metadata/artwork,
     // which turns a one-millisecond tail read into a minutes-long full download
-    // (stalling cover art behind it). Keep only the Content-Length fallback so
-    // servers that don't return a length still resolve a (full-download) value.
+    // (stalling cover art behind it). If HEAD does not advertise range support,
+    // probe with a ranged GET because some servers (e.g. AT Protocol PDS blobs)
+    // honour Range without setting `Accept-Ranges` on HEAD.
     /** @type {any} */ (httpClient).getHeadInfo = async () => {
+      /** @type {any} */
+      let info = { size: undefined, acceptPartialRequests: false };
+
       try {
-        const info = await getHeadInfo.call(httpClient);
-        if (Number.isFinite(info?.size)) return info;
-        // No Content-Length — fall back to a full read without pretending
-        // range support.
-        return { size: undefined, acceptPartialRequests: false };
+        const head = await getHeadInfo.call(httpClient);
+        if (head) {
+          info = {
+            ...head,
+            size: Number.isFinite(head.size) ? head.size : undefined,
+            acceptPartialRequests: head.acceptPartialRequests === true,
+          };
+        }
       } catch {
-        return { size: undefined, acceptPartialRequests: false };
+        // HEAD may not be implemented; probe with a ranged GET below.
       }
+
+      if (info.acceptPartialRequests && Number.isFinite(info.size)) return info;
+
+      const probe = await probeRangeSupport(urls.get, signal);
+      if (probe) {
+        return {
+          ...info,
+          size: info.size ?? probe.size,
+          mimeType: info.mimeType ?? probe.mimeType,
+          acceptPartialRequests: true,
+        };
+      }
+
+      return { ...info, acceptPartialRequests: false };
     };
 
-    /** @type {any} */
-    const tokenizer = await rangeTokenizer(httpClient);
-    // The range tokenizer's fileInfo comes from the HEAD response, which only
-    // has size/mimeType — no path. Without a path or a recognised MIME-type,
-    // music-metadata falls back to content-sniffing, which rejects some files
-    // (e.g. `audio/x-m4a`, or servers returning `application/octet-stream`).
-    // Provide the filename so it can pick a parser by extension instead. Fall
-    // back to the URL path, and then to a synthetic filename derived from the
-    // HEAD response MIME type (useful for temporary links like Dropbox's that
-    // don't preserve the original filename).
-    const path = filename || urlFilename ||
-      mimeTypeToPath(tokenizer.fileInfo?.mimeType);
-    if (path) {
-      tokenizer.fileInfo = { ...tokenizer.fileInfo, path };
+    try {
+      try {
+        /** @type {any} */
+        const tokenizer = await rangeTokenizer(httpClient);
+        // The range tokenizer's fileInfo comes from the HEAD response, which
+        // only has size/mimeType — no path. Without a path or a recognised
+        // MIME-type, music-metadata falls back to content-sniffing, which
+        // rejects some files (e.g. `audio/x-m4a`, or servers returning
+        // `application/octet-stream`). Provide the filename so it can pick a
+        // parser by extension instead. Fall back to the URL path, then to the
+        // response MIME type, then to the resolve() MIME hint.
+        const path = audioPathHint(filename) || audioPathHint(urlFilename) ||
+          mimeTypeToPath(tokenizer.fileInfo?.mimeType) ||
+          mimeTypeToPath(mimeType);
+        if (path) {
+          tokenizer.fileInfo = {
+            ...tokenizer.fileInfo,
+            path,
+            ...(mimeType ? { mimeType } : {}),
+          };
+        }
+        meta = await parseFromTokenizer(tokenizer, {
+          skipCovers: !includeArtwork,
+        });
+      } catch (err) {
+        if (signal?.aborted || !isRangeUnsupportedError(err)) throw err;
+        // A server without Range support can still be parsed in one streaming
+        // GET; this is slower than partial reads but avoids failing metadata
+        // and artwork extraction outright.
+        meta = await parseUrlStream(urls.get, {
+          filename,
+          urlFilename,
+          mimeType,
+          includeArtwork,
+          signal,
+        });
+      }
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
     }
-    meta = await parseFromTokenizer(tokenizer, { skipCovers: !includeArtwork });
-    signal?.removeEventListener("abort", onAbort);
   } else if (stream) {
     meta = await parseWebStream(stream, { mimeType }, {
       skipCovers: !includeArtwork,
