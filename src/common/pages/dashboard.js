@@ -50,7 +50,7 @@ const VIEW_OPTIONS = [
   { value: "grid", label: "Grid", icon: "ph-bold ph-grid-four" },
   {
     value: "composition",
-    label: "Composition",
+    label: "Terrain",
     icon: "ph-bold ph-tent",
   },
 ];
@@ -113,9 +113,20 @@ function stopCompositionAnimation() {
   }
 }
 
+/** @type {(() => void) | null} */
+let stopFilterWrapObserver = null;
+
+function stopFilterWrapTracking() {
+  if (stopFilterWrapObserver) {
+    stopFilterWrapObserver();
+    stopFilterWrapObserver = null;
+  }
+}
+
 /** */
 export async function renderList() {
   stopCompositionAnimation();
+  stopFilterWrapTracking();
   if (stopMonitor) stopMonitor();
   activeFilter.set((() => {
     const param = new URL(location.href).searchParams.get("filter");
@@ -151,6 +162,7 @@ export async function renderList() {
  */
 function _renderList(output, listEl) {
   stopCompositionAnimation();
+  stopFilterWrapTracking();
   const facetsCol = output.facets.collection();
 
   if (facetsCol.state !== "loaded") {
@@ -646,6 +658,35 @@ function _renderList(output, listEl) {
 
   if (composition && col.length) {
     stopCompositionBirds = animateCompositionBirds(listEl, col);
+  }
+
+  // Hide the output label when it wraps to a line of its own.
+  {
+    /** @type {HTMLElement | null} */
+    const bar = listEl.querySelector(".grid-filter");
+    /** @type {HTMLElement | null} */
+    const outputInfo = listEl.querySelector(".grid-filter--output-info");
+    const anchor = bar?.querySelector("button") ?? null;
+
+    if (bar && outputInfo && anchor) {
+      let lastWidth = -1;
+      const update = () => {
+        const width = bar.getBoundingClientRect().width;
+        if (width === lastWidth) return;
+        lastWidth = width;
+        outputInfo.classList.remove("is-wrapped");
+        const wrapped = outputInfo.getBoundingClientRect().top >=
+          anchor.getBoundingClientRect().bottom;
+        outputInfo.classList.toggle("is-wrapped", wrapped);
+      };
+
+      update();
+      if (typeof ResizeObserver === "function") {
+        const observer = new ResizeObserver(update);
+        observer.observe(bar);
+        stopFilterWrapObserver = () => observer.disconnect();
+      }
+    }
   }
 
   setTimeout(() => {

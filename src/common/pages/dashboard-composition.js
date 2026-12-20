@@ -36,7 +36,7 @@ function escapeXml(value) {
  * @param {number} maxChars
  * @returns {string[]}
  */
-function wrapSignName(name, maxChars) {
+function wrapTowerLabel(name, maxChars) {
   /** @type {string[]} */
   const lines = [];
   let current = "";
@@ -171,15 +171,15 @@ function makeNoise2D(seed) {
 const VOXEL_SCALE = 2;
 const TILE = 20 / VOXEL_SCALE;
 const CAMERA_ANGLE = 315;
-const CAMERA_PITCH = 35.264;
+
 const STROKE_WIDTH = 0.3;
-const TERRAIN_STROKE_WIDTH = 0.2;
+const TERRAIN_STROKE_WIDTH = 0.15;
 const MAX_HEIGHT = 5;
 const LOWLAND_HEIGHT = 1;
 const MAX_LEVEL = MAX_HEIGHT * VOXEL_SCALE;
 const ISLAND_MARGIN = 2;
 const ISLAND_SHAPE = 2.2;
-const CAMPFIRE_SCALE = 0.1;
+
 const WING_GAP = 4;
 const NOISE_SCALE = 7;
 const PADDING = 14;
@@ -247,32 +247,61 @@ const FEATURE_STYLE = solidStyle("feature");
 const INTERFACE_GHOST_STYLE = ghostStyle("interface");
 const FEATURE_GHOST_STYLE = ghostStyle("feature");
 
-const TERRAIN_STOPS = [
-  "--comp-terrain-sand",
-  "--comp-terrain-grass",
-  "--comp-terrain-forest",
-  "--comp-terrain-rock",
-  "--comp-terrain-snow",
-];
-
-/**
- * @param {string[]} stops
- * @param {number} t
- */
-function gradientColor(stops, t) {
-  const scaled = clamp(t, 0, 1) * (stops.length - 1);
-  const index = Math.min(Math.floor(scaled), stops.length - 2);
-  const percent = Math.round((scaled - index) * 100);
-  if (percent <= 0) return `var(${stops[index]})`;
-  if (percent >= 100) return `var(${stops[index + 1]})`;
-  return `color-mix(in oklab, var(${stops[index + 1]}) ${percent}%, var(${
-    stops[index]
-  }))`;
+/** @param {string} name @param {boolean} [dashed] */
+function glassStyle(name, dashed = false) {
+  const stroke = `var(--comp-${name}-glass-stroke)`;
+  const top = `var(--comp-${name}-glass-top)`;
+  const front = `var(--comp-${name}-glass-front)`;
+  const side = `var(--comp-${name}-glass-side)`;
+  /** @param {string} fill */
+  const face = (fill) => ({
+    fill,
+    stroke,
+    strokeWidth: STROKE_WIDTH,
+    ...(dashed ? { strokeDasharray: "1.2 1.2" } : {}),
+  });
+  return {
+    default: face(front),
+    top: face(top),
+    bottom: face(side),
+    left: face(side),
+    right: face(side),
+    front: face(front),
+    back: face(side),
+  };
 }
+
+const INTERFACE_GLASS_STYLE = glassStyle("interface");
+const FEATURE_GLASS_STYLE = glassStyle("feature");
+const INTERFACE_GLASS_GHOST_STYLE = glassStyle("interface", true);
+const FEATURE_GLASS_GHOST_STYLE = glassStyle("feature", true);
+
+/** @param {boolean} dashed */
+function transparentVoxelStyle(dashed) {
+  /** @param {string} fill */
+  const face = (fill) => ({
+    fill: `var(--comp-transparent-${fill})`,
+    stroke: "var(--comp-transparent-stroke)",
+    strokeWidth: STROKE_WIDTH,
+    ...(dashed ? { strokeDasharray: "1.2 1.2" } : {}),
+  });
+  return {
+    default: face("side"),
+    top: face("top"),
+    bottom: face("side"),
+    left: face("side"),
+    right: face("side"),
+    front: face("side"),
+    back: face("side"),
+  };
+}
+
+const TRANSPARENT_VOXEL_STYLE = transparentVoxelStyle(false);
+const TRANSPARENT_VOXEL_DASHED_STYLE = transparentVoxelStyle(true);
 
 /** @param {string} fill */
 function shadeFill(fill) {
-  return `color-mix(in oklab, var(--comp-terrain-shade) 20%, ${fill})`;
+  return `color-mix(in oklab, var(--comp-terrain-shade) 7%, ${fill})`;
 }
 
 /** @type {Map<number, any>} */
@@ -284,10 +313,7 @@ function terrainStyle(level) {
   const cached = TERRAIN_STYLE_CACHE.get(key);
   if (cached) return cached;
 
-  const fill = gradientColor(
-    TERRAIN_STOPS,
-    (key - 1) / Math.max(1, MAX_LEVEL - 1),
-  );
+  const fill = "var(--comp-terrain-base)";
   const style = {
     default: {
       fill: shadeFill(fill),
@@ -309,29 +335,12 @@ function terrainStyle(level) {
   return style;
 }
 
-const CLEARING_STYLE = {
-  default: {
-    fill: "var(--comp-clearing-side)",
-    stroke: "var(--comp-terrain-stroke)",
-    strokeWidth: TERRAIN_STROKE_WIDTH,
-  },
-  top: {
-    fill: "var(--comp-clearing-top)",
-    stroke: "var(--comp-terrain-stroke)",
-    strokeWidth: TERRAIN_STROKE_WIDTH,
-  },
-  slope: {
-    fill: "var(--comp-clearing-top)",
-    stroke: "var(--comp-terrain-stroke)",
-    strokeWidth: TERRAIN_STROKE_WIDTH,
-  },
-};
-
 const LIGHT = (() => {
   const v = [-0.45, -1, -0.35];
   const len = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / len, v[1] / len, v[2] / len];
 })();
+const LIT_STRENGTH = 0.35;
 
 /** @type {Map<string, any>} */
 const TINT_CACHE = new Map();
@@ -345,14 +354,19 @@ function litStyle(style, normal) {
   if (!style || !style.fill) return style;
   const dot = normal[0] * LIGHT[0] + normal[1] * LIGHT[1] +
     normal[2] * LIGHT[2] + LIGHT[1];
-  const p = Math.round(clamp(Math.abs(dot) * 120, 0, 36) / 6) * 6;
-  if (!p || dot <= 0) return style;
+  const p = Math.round(
+    clamp(Math.abs(dot) * 160 * LIT_STRENGTH, 0, 48 * LIT_STRENGTH) / 6,
+  ) * 6;
+  if (!p) return style;
 
-  const cacheKey = `${style.fill}|${p}`;
+  const litUp = dot > 0;
+  const cacheKey = `${style.fill}|${p}|${litUp ? 1 : 0}`;
   const cached = TINT_CACHE.get(cacheKey);
   if (cached) return cached;
 
-  const fill = `color-mix(in oklab, white ${p}%, ${style.fill})`;
+  const fill = litUp
+    ? `color-mix(in oklab, white ${p}%, ${style.fill})`
+    : `color-mix(in oklab, var(--comp-terrain-shade) ${p}%, ${style.fill})`;
   const lit = { ...style, fill };
   TINT_CACHE.set(cacheKey, lit);
   return lit;
@@ -361,11 +375,23 @@ function litStyle(style, normal) {
 /**
  * Place a box by absolute cell coordinate.
  * @param {Heerich} h
- * @param {{x?: number, z?: number, w?: number, d?: number, y: number, height?: number, style?: any, meta?: any, slope?: any}} opts
+ * @param {{x?: number, z?: number, w?: number, d?: number, y: number, height?: number, style?: any, meta?: any, slope?: any, scale?: [number, number, number], scaleOrigin?: [number, number, number]}} opts
  */
 function box(
   h,
-  { x = 0, z = 0, w = 1, d = 1, y, height = 1, style, meta, slope },
+  {
+    x = 0,
+    z = 0,
+    w = 1,
+    d = 1,
+    y,
+    height = 1,
+    style,
+    meta,
+    slope,
+    scale,
+    scaleOrigin,
+  },
 ) {
   h.applyGeometry(
     /** @type {any} */ ({
@@ -375,6 +401,8 @@ function box(
       style,
       meta,
       slope,
+      scale,
+      scaleOrigin,
     }),
   );
 }
@@ -992,17 +1020,12 @@ export function facetComposition(facets) {
     }
   }
 
-  // Marker cells in voxel coordinates: interfaces are one cube; features
-  // are two-cell tents along their ridge axis.
+  // Marker cells in voxel coordinates: each facet is a single-cell tower.
   /** @param {TreePlacement} placement @returns {[number, number][]} */
   const markerCells = (placement) => {
     const cx = placement.x * VOXEL_SCALE + plotCellOffset;
     const cz = placement.z * VOXEL_SCALE + plotCellOffset;
-    if (placement.kind !== "feature") return [[cx, cz]];
-    const hash = hashString(`${placement.kind}:${placement.facet.id}`);
-    return ((hash >>> 4) & 1) === 0
-      ? [[cx, cz], [cx + 1, cz]]
-      : [[cx, cz], [cx, cz + 1]];
+    return [[cx, cz]];
   };
 
   // Level a pad under each marker so it sits on flat ground.
@@ -1033,41 +1056,45 @@ export function facetComposition(facets) {
     return { placement, level, cx, cz, maxX, maxZ };
   });
 
-  // Small campfires, one beside each favourited facet, each centred in a
-  // single clearing voxel at the same level as its marker's pad.
-  /** @type {{ x: number, z: number, level: number }[]} */
-  const campfires = [];
-  /** @type {Set<string>} */
-  const campfireCells = new Set();
+  // A transparent voxel sits on a free camera-facing neighbour cell beside
+  // each favourited marker.
+  const markerCellKeys = new Set();
+  for (const pad of pads) {
+    for (const [x, z] of markerCells(pad.placement)) {
+      markerCellKeys.add(`${x},${z}`);
+    }
+  }
+  /** @type {{ x: number, z: number, level: number, disabled: boolean }[]} */
+  const transparentVoxels = [];
+  const transparentCellKeys = new Set();
   for (const pad of pads) {
     if (pad.placement.facet.favourite !== true) continue;
-    const cells = markerCells(pad.placement);
-    const occupied = new Set(cells.map(([x, z]) => `${x},${z}`));
     /** @type {[number, number][]} */
     const candidates = [];
-    const seen = new Set();
-    for (const [x, z] of cells) {
+    for (const [x, z] of markerCells(pad.placement)) {
       for (const [dx, dz] of [[1, 0], [0, -1]]) {
         const nx = x + dx;
         const nz = z + dz;
         const key = `${nx},${nz}`;
-        if (occupied.has(key) || campfireCells.has(key)) continue;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (markerCellKeys.has(key) || transparentCellKeys.has(key)) continue;
+        if (candidates.some(([cx, cz]) => cx === nx && cz === nz)) continue;
         candidates.push([nx, nz]);
       }
     }
     if (!candidates.length) continue;
-    const hash = hashString(
-      `${pad.placement.kind}:${pad.placement.facet.id}`,
-    );
-    const [fx, fz] = candidates[(hash >>> 8) % candidates.length];
-    campfireCells.add(`${fx},${fz}`);
-    campfires.push({ x: fx, z: fz, level: pad.level });
+    const hash = hashString(`${pad.placement.kind}:${pad.placement.facet.id}`);
+    const [vx, vz] = candidates[(hash >>> 8) % candidates.length];
+    transparentCellKeys.add(`${vx},${vz}`);
+    transparentVoxels.push({
+      x: vx,
+      z: vz,
+      level: pad.level,
+      disabled: pad.placement.facet.enabled === false,
+    });
   }
 
-  // Pin the pads and campfire clearings flat, blending them into the hills
-  // around them with an apron that changes at most one level per cell.
+  // Pin the marker pads and transparent voxels flat, blending them into the
+  // hills around them with an apron that changes at most one level per cell.
   /** @type {{ minX: number, maxX: number, minZ: number, maxZ: number, level: number }[]} */
   const flatPins = pads.map(({ level, cx, cz, maxX, maxZ }) => ({
     minX: cx,
@@ -1076,13 +1103,13 @@ export function facetComposition(facets) {
     maxZ,
     level,
   }));
-  for (const fire of campfires) {
+  for (const voxel of transparentVoxels) {
     flatPins.push({
-      minX: fire.x,
-      maxX: fire.x + 1,
-      minZ: fire.z,
-      maxZ: fire.z + 1,
-      level: fire.level,
+      minX: voxel.x,
+      maxX: voxel.x + 1,
+      minZ: voxel.z,
+      maxZ: voxel.z + 1,
+      level: voxel.level,
     });
   }
   for (let x = cellMinX; x <= cellMaxX + 1; x++) {
@@ -1126,10 +1153,6 @@ export function facetComposition(facets) {
       const minCorner = Math.min(...corners);
       const lower = Math.floor(minCorner);
       const top = corners.map((value) => value - lower);
-      const inClearing = campfireCells.has(`${x},${z}`);
-      /** @param {number} level */
-      const styleAt = (level) =>
-        inClearing ? CLEARING_STYLE : terrainStyle(level);
 
       if (lower > 0) {
         h.addGeometry(
@@ -1137,7 +1160,7 @@ export function facetComposition(facets) {
             type: "box",
             position: [x, MAX_LEVEL - lower + 1, z],
             size: [1, lower, 1],
-            style: styleAt(lower),
+            style: terrainStyle(lower),
           }),
         );
       }
@@ -1148,13 +1171,30 @@ export function facetComposition(facets) {
             type: "box",
             position: [x, MAX_LEVEL - lower, z],
             size: 1,
-            style: styleAt(lower + 1),
+            style: terrainStyle(lower + 1),
             slope: { corners: top },
           }),
         );
       }
     }
   }
+
+  for (const voxel of transparentVoxels) {
+    box(h, {
+      x: voxel.x,
+      z: voxel.z,
+      w: 1,
+      d: 1,
+      y: MAX_LEVEL - voxel.level,
+      height: 1,
+      style: voxel.disabled
+        ? TRANSPARENT_VOXEL_DASHED_STYLE
+        : TRANSPARENT_VOXEL_STYLE,
+    });
+  }
+
+  /** @type {{ origin: { x: number, y: number }, u: { x: number, y: number }, v: { x: number, y: number }, name: string, accent: string }[]} */
+  const towerLabels = [];
 
   /**
    * @param {TreePlacement} placement
@@ -1163,14 +1203,17 @@ export function facetComposition(facets) {
     const baseLevel = placement.baseLevel ?? VOXEL_SCALE;
     const groundCellY = MAX_LEVEL - baseLevel;
     const hash = hashString(`${placement.kind}:${placement.facet.id}`);
+    const baseHeight = 1 + ((hash >>> 4) % 5);
     const disabled = placement.facet.enabled === false;
-    const kindStyle = placement.kind === "feature"
-      ? FEATURE_STYLE
-      : INTERFACE_STYLE;
-    const ghost = placement.kind === "feature"
-      ? FEATURE_GHOST_STYLE
-      : INTERFACE_GHOST_STYLE;
-    const main = disabled ? ghost : kindStyle;
+    const isFeature = placement.kind === "feature";
+    const kindStyle = isFeature ? FEATURE_STYLE : INTERFACE_STYLE;
+    const ghost = isFeature ? FEATURE_GHOST_STYLE : INTERFACE_GHOST_STYLE;
+    const glass = isFeature ? FEATURE_GLASS_STYLE : INTERFACE_GLASS_STYLE;
+    const dashedGlass = isFeature
+      ? FEATURE_GLASS_GHOST_STYLE
+      : INTERFACE_GLASS_GHOST_STYLE;
+    const capStyle = disabled ? ghost : kindStyle;
+    const baseStyle = disabled ? dashedGlass : glass;
     const meta = { facet: placement.facet.id, kind: placement.kind };
     const cx = placement.x * VOXEL_SCALE + plotCellOffset;
     const cz = placement.z * VOXEL_SCALE + plotCellOffset;
@@ -1199,31 +1242,38 @@ export function facetComposition(facets) {
       if (y < topY) topY = y;
     };
 
-    /**
-     * @param {number} dx
-     * @param {number} dz
-     * @param {number} y
-     * @param {any} style
-     * @param {any} [slope]
-     */
-    const place = (dx, dz, y, style, slope) => {
-      block(dx, dz, y, 1, style, slope);
-    };
-
-    // Interface markers are single cubes; feature markers are tent-shaped
-    // prisms: two mirrored wedges meeting at a central ridge.
-    if (placement.kind === "feature") {
-      if (((hash >>> 4) & 1) === 0) {
-        place(0, 0, groundCellY, main, "+x");
-        place(1, 0, groundCellY, main, "-x");
-      } else {
-        place(0, 0, groundCellY, main, "+z");
-        place(0, 1, groundCellY, main, "-z");
-      }
-    } else {
-      block(0, 0, groundCellY, 1, main);
-    }
+    // Towers: a random neutral base matching the text color, with a
+    // quarter-height accent cap on top.
+    block(0, 0, groundCellY - (baseHeight - 1), baseHeight, baseStyle);
+    box(h, {
+      x: cx,
+      z: cz,
+      w: 1,
+      d: 1,
+      y: groundCellY - baseHeight,
+      height: 1,
+      style: capStyle,
+      meta,
+      scale: [1, 0.25, 1],
+      scaleOrigin: [0.5, 1, 0.5],
+    });
+    topY = Math.min(topY, groundCellY - baseHeight + 0.75);
     placement.topLevel = MAX_LEVEL + 1 - topY;
+
+    // Label the topmost base block on its camera-facing right side face.
+    const labelY = groundCellY - baseHeight + 1;
+    const origin = h.project([cx + 1, labelY, cz]);
+    const uEnd = h.project([cx + 1, labelY, cz + 1]);
+    const vEnd = h.project([cx + 1, labelY + 1, cz]);
+    towerLabels.push({
+      origin,
+      u: { x: (uEnd.x - origin.x) / 100, y: (uEnd.y - origin.y) / 100 },
+      v: { x: (vEnd.x - origin.x) / 100, y: (vEnd.y - origin.y) / 100 },
+      name: placement.facet.name ?? placement.facet.id,
+      accent: isFeature
+        ? "var(--comp-feature-base)"
+        : "var(--comp-interface-base)",
+    });
   };
 
   for (const placement of placements) addStructure(placement);
@@ -1237,21 +1287,7 @@ export function facetComposition(facets) {
     return { ...face, style: litStyle(face.style, face.n) };
   });
 
-  // ─── Overlay: birds, campfire, smoke ───
-  const bounds = {
-    minX: Infinity,
-    maxX: -Infinity,
-    minY: Infinity,
-    maxY: -Infinity,
-  };
-  /** @param {number} x @param {number} y */
-  const track = (x, y) => {
-    if (x < bounds.minX) bounds.minX = x;
-    if (x > bounds.maxX) bounds.maxX = x;
-    if (y < bounds.minY) bounds.minY = y;
-    if (y > bounds.maxY) bounds.maxY = y;
-  };
-
+  // ─── Overlay: birds and magnifying lens ───
   const area = (maxX - minX + 1) * (maxZ - minZ + 1);
   const birdCount = clamp(Math.round(Math.sqrt(area) * 1.3), 18, 52);
   /** @type {Map<string, number>} */
@@ -1305,317 +1341,17 @@ export function facetComposition(facets) {
     birdsPath += birdPath(bird, project, flock.clock);
   }
 
-  const angleRad = (CAMERA_ANGLE * Math.PI) / 180;
-  const pitchRad = (CAMERA_PITCH * Math.PI) / 180;
-  /** @type {{ depth: number, markup: string }[]} */
-  const fireGroups = [];
-  for (const fire of campfires) {
-    const worldX = fire.x + 0.5;
-    const worldZ = fire.z + 0.5;
-    const campGroundY = MAX_LEVEL + 1 - fire.level;
-    /**
-     * @param {number} dx
-     * @param {number} dz
-     * @param {number} lift
-     */
-    const campPoint = (dx, dz, lift = 0) =>
-      h.project([
-        worldX + dx * CAMPFIRE_SCALE * VOXEL_SCALE,
-        campGroundY - lift * CAMPFIRE_SCALE * VOXEL_SCALE,
-        worldZ + dz * CAMPFIRE_SCALE * VOXEL_SCALE,
-      ]);
+  const layerId = hashString(key).toString(36);
+  const lensClipId = `composition-lens-clip-${layerId}`;
+  const sceneLayerId = `composition-scene-${layerId}`;
+  const birdsLayerId = `composition-birds-${layerId}`;
 
-    let campMarkup = "";
-    const base = campPoint(0, 0, 0.22);
-    track(
-      base.x - 28 * CAMPFIRE_SCALE,
-      base.y - 18 * CAMPFIRE_SCALE,
-    );
-    track(
-      base.x + 28 * CAMPFIRE_SCALE,
-      base.y + 16 * CAMPFIRE_SCALE,
-    );
-    campMarkup += `<ellipse class="composition-fire-glow" cx="${
-      base.x.toFixed(1)
-    }" cy="${(base.y - 2 * CAMPFIRE_SCALE).toFixed(1)}" rx="${
-      25 * CAMPFIRE_SCALE
-    }" ry="${14 * CAMPFIRE_SCALE}" fill="url(#comp-fire-glow)"/>`;
-
-    const stoneCount = 9;
-    for (let i = 0; i < stoneCount; i++) {
-      const angle = (i / stoneCount) * Math.PI * 2 + 0.18;
-      const ring = 1.02 + ((i % 3) - 1) * 0.05;
-      const sx = Math.cos(angle) * ring;
-      const sz = Math.sin(angle) * ring;
-      const radius = 0.16 + ((i * 7) % 5) * 0.012;
-      /**
-       * @param {number} lift
-       * @param {number} r
-       */
-      const stonePoints = (lift, r) => {
-        let points = "";
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2 + i * 0.4;
-          const point = campPoint(
-            sx + Math.cos(a) * r,
-            sz + Math.sin(a) * r,
-            lift,
-          );
-          track(point.x, point.y);
-          points += `${point.x.toFixed(1)},${point.y.toFixed(1)} `;
-        }
-        return points.trim();
-      };
-      campMarkup +=
-        `<polygon class="composition-stone composition-stone--side" style="fill:var(--comp-stone-side);stroke:var(--comp-stone-stroke);stroke-width:0.035;stroke-linejoin:round" points="${
-          stonePoints(0.02, radius * 1.08)
-        }"/>`;
-      campMarkup +=
-        `<polygon class="composition-stone composition-stone--top" style="fill:var(--comp-stone-top);stroke:var(--comp-stone-stroke);stroke-width:0.035;stroke-linejoin:round" points="${
-          stonePoints(0.14, radius)
-        }"/>`;
-    }
-
-    const logs = [
-      [-0.62, -0.16, 0.62, 0.16, 0.12],
-      [-0.18, 0.58, 0.18, -0.58, 0.15],
-      [-0.5, 0.44, 0.5, -0.44, 0.18],
-    ];
-    for (const [x0, z0, x1, z1, lift] of logs) {
-      const a = campPoint(x0, z0, lift);
-      const b = campPoint(x1, z1, lift);
-      track(a.x, a.y);
-      track(b.x, b.y);
-      campMarkup +=
-        `<path class="composition-log" style="fill:none;stroke:var(--comp-log);stroke-linecap:round;stroke-width:0.26" d="M${
-          a.x.toFixed(1)
-        } ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}"/>`;
-    }
-
-    const fireBase = campPoint(0, 0, 0.28);
-    track(
-      fireBase.x - 15 * CAMPFIRE_SCALE,
-      fireBase.y - 42 * CAMPFIRE_SCALE,
-    );
-    track(
-      fireBase.x + 15 * CAMPFIRE_SCALE,
-      fireBase.y + 4 * CAMPFIRE_SCALE,
-    );
-    campMarkup += `<g class="composition-fire" transform="translate(${
-      fireBase.x.toFixed(1)
-    }, ${fireBase.y.toFixed(1)}) scale(${CAMPFIRE_SCALE})">
-    <path class="composition-flame composition-flame--outer" style="fill:var(--comp-fire-outer)" d="M 0 2 C -7 2 -11 -2 -11 -9 C -11 -16 -6 -19 -6 -25 C -6 -30 -4 -34 -1 -39 C 1 -34 1 -30 2 -25 C 4 -29 5 -32 6 -36 C 9 -30 12 -24 12 -16 C 12 -8 9 -3 5 0 C 3 2 1 2 0 2 Z"/>
-    <path class="composition-flame composition-flame--mid" style="fill:var(--comp-fire-mid)" d="M 0 1 C -5 1 -8 -3 -7 -8 C -7 -14 -3 -16 -3 -21 C -3 -25 -1 -28 0 -31 C 2 -27 3 -23 4 -19 C 5 -22 7 -24 8 -27 C 10 -22 8 -14 7 -10 C 6 -5 4 -1 1 1 Z"/>
-    <path class="composition-flame composition-flame--inner" style="fill:var(--comp-fire-inner)" d="M 0 0 C -3 0 -4 -3 -4 -6 C -4 -10 -1 -12 -1 -16 C -1 -19 0 -21 1 -23 C 2 -20 3 -17 3 -14 C 4 -16 5 -18 6 -20 C 6 -15 4 -9 3 -5 C 2 -2 1 0 0 0 Z"/>
-  </g>`;
-
-    const embers = [
-      [-5, -30, 1.1, -1.2],
-      [4, -36, 0.9, -1.6],
-      [-1, -42, 1.3, -1.0],
-      [8, -22, 0.8, 0.8],
-      [-9, -20, 1.0, -1.4],
-      [1, -33, 0.7, 1.2],
-    ];
-    let emberMarkup = "";
-    for (let i = 0; i < embers.length; i++) {
-      const [ex, ey, er, edx] = embers[i];
-      track(
-        fireBase.x + (ex - 4) * CAMPFIRE_SCALE,
-        fireBase.y + (ey - 20) * CAMPFIRE_SCALE,
-      );
-      track(
-        fireBase.x + (ex + 4) * CAMPFIRE_SCALE,
-        fireBase.y + (ey + 4) * CAMPFIRE_SCALE,
-      );
-      emberMarkup += `<circle class="composition-ember" cx="${
-        (fireBase.x + ex * CAMPFIRE_SCALE).toFixed(1)
-      }" cy="${(fireBase.y + ey * CAMPFIRE_SCALE).toFixed(1)}" r="${
-        (er * CAMPFIRE_SCALE).toFixed(2)
-      }" style="fill:var(--comp-fire-mid);--ember-dx:${
-        (edx * 3 * CAMPFIRE_SCALE).toFixed(1)
-      }px;--ember-rise:${(-20 * CAMPFIRE_SCALE).toFixed(1)}px;--ember-delay:-${
-        (i * 0.47).toFixed(2)
-      }s"/>`;
-    }
-
-    let smokeMarkup = "";
-    const smokeCount = 12;
-    for (let i = 0; i < smokeCount; i++) {
-      const t = i / (smokeCount - 1);
-      const drift = (Math.sin(i * 1.73) * (2.5 + t * 8.5) + t * t * 15) *
-        CAMPFIRE_SCALE;
-      const px = fireBase.x + drift;
-      const py = fireBase.y - (36 + t * 58) * CAMPFIRE_SCALE;
-      const r = (4.2 + t * 10.2 + Math.sin(i * 2.1) * 0.9) * CAMPFIRE_SCALE;
-      const rise = -(14 + t * 8) * CAMPFIRE_SCALE;
-      const driftX = (4 + t * 14) * CAMPFIRE_SCALE;
-      track(px - r - 6 * CAMPFIRE_SCALE, py - r - 30 * CAMPFIRE_SCALE);
-      track(
-        px + r + driftX + 12 * CAMPFIRE_SCALE,
-        py + r + 10 * CAMPFIRE_SCALE,
-      );
-      smokeMarkup += `<circle class="composition-smoke" cx="${
-        px.toFixed(1)
-      }" cy="${py.toFixed(1)}" r="${
-        r.toFixed(1)
-      }" fill="url(#comp-smoke)" style="--smoke-delay:-${
-        (i * 0.68).toFixed(2)
-      }s;--smoke-duration:${(5.8 + (i % 3) * 0.9).toFixed(1)}s;--smoke-drift:${
-        driftX.toFixed(1)
-      }px;--smoke-rise:${rise.toFixed(1)}px"/>`;
-    }
-
-    const depth = campGroundY * Math.sin(pitchRad) +
-      (worldX * Math.sin(angleRad) + worldZ * Math.cos(angleRad)) *
-        Math.cos(pitchRad) -
-      0.01;
-    fireGroups.push({
-      depth,
-      markup:
-        `<g class="composition-overlay composition-overlay--campfire" aria-hidden="true" pointer-events="none">
-    <g class="composition-campfire" style="--camp-scale:${CAMPFIRE_SCALE}">
-      ${campMarkup}
-      <g class="composition-embers">${emberMarkup}</g>
-    </g>
-    <g class="composition-smokes">${smokeMarkup}</g>
-  </g>`,
-    });
-  }
-  fireGroups.sort((a, b) => b.depth - a.depth);
-
-  // Tiny wooden signposts beside each marker; the lens overlay enlarges them.
-  const signpostId = hashString(`signs:${key}`).toString(36);
-  const signsLayerId = `composition-signs-${signpostId}`;
-  const lensClipId = `composition-lens-clip-${signpostId}`;
-  const sceneLayerId = `composition-scene-${signpostId}`;
-  const birdsLayerId = `composition-birds-${signpostId}`;
-  let signsMarkup = "";
-  for (const pad of pads) {
-    const { placement } = pad;
-    const cells = markerCells(placement);
-    let minCellX = Infinity;
-    let maxCellX = -Infinity;
-    let minCellZ = Infinity;
-    let maxCellZ = -Infinity;
-    for (const [x, z] of cells) {
-      if (x < minCellX) minCellX = x;
-      if (x + 1 > maxCellX) maxCellX = x + 1;
-      if (z < minCellZ) minCellZ = z;
-      if (z + 1 > maxCellZ) maxCellZ = z + 1;
-    }
-    const midX = (minCellX + maxCellX) / 2;
-    const midZ = (minCellZ + maxCellZ) / 2;
-    const hash = hashString(`${placement.kind}:${placement.facet.id}`);
-    /** @type {[number, number][]} */
-    const candidates = ((hash >>> 12) & 1) === 0
-      ? [[maxCellX + 0.6, midZ], [midX, minCellZ - 0.6]]
-      : [[midX, minCellZ - 0.6], [maxCellX + 0.6, midZ]];
-    /** @param {[number, number]} point */
-    const clearOfFires = ([bx, bz]) =>
-      campfires.every((fire) =>
-        Math.hypot(bx - (fire.x + 0.5), bz - (fire.z + 0.5)) > 0.8
-      );
-    const [signX, signZ] = candidates.find(clearOfFires) ?? candidates[0];
-    const gx = Math.floor(signX);
-    const gz = Math.floor(signZ);
-    const tx = signX - gx;
-    const tz = signZ - gz;
-    const l00 = getCorner(gx, gz);
-    const l10 = getCorner(gx + 1, gz);
-    const l01 = getCorner(gx, gz + 1);
-    const l11 = getCorner(gx + 1, gz + 1);
-    const groundLevel = (l00 * (1 - tx) + l10 * tx) * (1 - tz) +
-      (l01 * (1 - tx) + l11 * tx) * tz;
-    const groundY = MAX_LEVEL + 1 - groundLevel;
-    const base = h.project([signX, groundY, signZ]);
-    const postTop = h.project([signX, groundY - 2.15, signZ]);
-    const name = placement.facet.name ?? placement.facet.id;
-    const lines = wrapSignName(name.toUpperCase(), 14);
-    const fontSize = 2.3;
-    const plankHeight = fontSize * 1.42;
-    const plankGap = 0.7;
-    const postWidth = 1.8;
-    const postLeft = base.x - postWidth / 2;
-    const postBaseY = base.y + 0.5;
-    const postTopY = postTop.y;
-    const firstPlankTop = postTopY + 1.3;
-    const tilts = [0, -2.2, 0.9, 2.1];
-    const tiltOffset = (hash >>> 13) & 1;
-    track(base.x - postWidth - 0.5, postTopY - 0.5);
-    track(base.x + postWidth + 0.5, postBaseY + 0.5);
-    let planksMarkup = "";
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const width = Math.max(6.5, line.length * fontSize * 0.68 + 2.4);
-      const plankTop = firstPlankTop + i * (plankHeight + plankGap);
-      const plankX = base.x - width / 2;
-      const centerY = plankTop + plankHeight / 2;
-      const tilt = tilts[(i + tiltOffset) % tilts.length];
-      track(plankX - 1.4, plankTop - 1.4);
-      track(plankX + width + 1.4, plankTop + plankHeight + 1.4);
-      const textY = centerY + fontSize * 0.36;
-      const grainA = plankTop + plankHeight * 0.28;
-      const grainB = plankTop + plankHeight * 0.74;
-      planksMarkup += `<g transform="rotate(${tilt} ${base.x.toFixed(1)} ${
-        centerY.toFixed(1)
-      })">
-        <rect class="composition-sign-board" style="fill:var(--comp-sign-board);stroke:var(--comp-sign-stroke);stroke-width:0.28" x="${
-        plankX.toFixed(1)
-      }" y="${plankTop.toFixed(1)}" width="${width.toFixed(1)}" height="${
-        plankHeight.toFixed(1)
-      }" rx="0.25"/>
-        <path class="composition-sign-grain" style="fill:none;stroke:var(--comp-sign-grain);stroke-width:0.16;stroke-linecap:round" d="M${
-        (plankX + 1).toFixed(1)
-      } ${grainA.toFixed(1)}Q${base.x.toFixed(1)} ${
-        (grainA - 0.45).toFixed(1)
-      } ${(plankX + width - 1).toFixed(1)} ${(grainA + 0.15).toFixed(1)}"/>
-        <path class="composition-sign-grain" style="fill:none;stroke:var(--comp-sign-grain);stroke-width:0.14;stroke-linecap:round" d="M${
-        (plankX + 1.4).toFixed(1)
-      } ${grainB.toFixed(1)}Q${base.x.toFixed(1)} ${
-        (grainB - 0.35).toFixed(1)
-      } ${(plankX + width - 1.2).toFixed(1)} ${(grainB + 0.1).toFixed(1)}"/>
-        <circle class="composition-sign-nail" style="fill:var(--comp-sign-nail)" cx="${
-        base.x.toFixed(1)
-      }" cy="${(plankTop + 0.52).toFixed(1)}" r="0.2"/>
-        <circle class="composition-sign-nail" style="fill:var(--comp-sign-nail)" cx="${
-        base.x.toFixed(1)
-      }" cy="${(plankTop + plankHeight - 0.52).toFixed(1)}" r="0.2"/>
-        <text class="composition-sign-text" style="fill:var(--comp-sign-ink);font-family:ui-sans-serif,system-ui,sans-serif;font-size:${fontSize}px;font-weight:700;letter-spacing:0.05em" x="${
-        base.x.toFixed(1)
-      }" y="${textY.toFixed(1)}" text-anchor="middle">${escapeXml(line)}</text>
-      </g>`;
-    }
-    signsMarkup += `<g class="composition-sign">
-      <rect class="composition-sign-post" style="fill:var(--comp-sign-post);stroke:var(--comp-sign-stroke);stroke-width:0.3" x="${
-      postLeft.toFixed(1)
-    }" y="${postTopY.toFixed(1)}" width="${postWidth.toFixed(1)}" height="${
-      (postBaseY - postTopY).toFixed(1)
-    }" rx="${(postWidth * 0.35).toFixed(1)}"/>
-      ${planksMarkup}
-    </g>`;
-  }
-
-  const defs = `<defs>
-    <radialGradient id="comp-smoke">
-      <stop offset="0%" style="stop-color:var(--comp-smoke);stop-opacity:1"/>
-      <stop offset="55%" style="stop-color:var(--comp-smoke);stop-opacity:0.55"/>
-      <stop offset="100%" style="stop-color:var(--comp-smoke);stop-opacity:0"/>
-    </radialGradient>
-    <radialGradient id="comp-fire-glow">
-      <stop offset="0%" style="stop-color:var(--comp-fire-glow);stop-opacity:var(--comp-fire-glow-opacity, 0.6)"/>
-      <stop offset="100%" style="stop-color:var(--comp-fire-glow);stop-opacity:0"/>
-    </radialGradient>
-  </defs>`;
   const faceBounds = h.getBounds(0, faces);
   // Leave a little sky around the birds as they wheel around the scene.
-  const boxMinX = Math.min(faceBounds.x, bounds.minX - 8);
-  const boxMaxX = Math.max(
-    faceBounds.x + faceBounds.w,
-    bounds.maxX + 8,
-  );
-  const boxMinY = Math.min(faceBounds.y, bounds.minY - 22);
-  const boxMaxY = Math.max(faceBounds.y + faceBounds.h, bounds.maxY + 4);
+  const boxMinX = faceBounds.x;
+  const boxMaxX = faceBounds.x + faceBounds.w;
+  const boxMinY = faceBounds.y - 10;
+  const boxMaxY = faceBounds.y + faceBounds.h;
   /** @type {[number, number, number, number]} */
   const viewBox = [
     boxMinX - PADDING,
@@ -1631,8 +1367,8 @@ export function facetComposition(facets) {
       <g class="composition-birds"><path id="${birdsLayerId}" class="composition-bird" style="fill:var(--comp-bird-fill);stroke:var(--comp-bird-stroke);stroke-linejoin:round;stroke-width:0.5;vector-effect:non-scaling-stroke" d="${birdsPath}"/></g>
     </g>
   </svg>`;
-  const signsSvg =
-    `<svg class="composition-signs-svg" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${
+  const lensOverlay =
+    `<svg class="composition-lens-svg" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${
       viewBox.join(" ")
     }" style="width:100%; height:100%;" aria-hidden="true">
     <defs>
@@ -1640,7 +1376,6 @@ export function facetComposition(facets) {
         <circle cx="0" cy="0" r="1"/>
       </clipPath>
     </defs>
-    <g id="${signsLayerId}" class="composition-signs">${signsMarkup}</g>
     <g class="composition-lens">
       <g class="composition-lens__body">
         <circle class="composition-lens__glass" cx="0" cy="0" r="1"/>
@@ -1648,7 +1383,6 @@ export function facetComposition(facets) {
           <g class="composition-lens__content">
             <use href="#${sceneLayerId}" xlink:href="#${sceneLayerId}"/>
             <use href="#${birdsLayerId}" xlink:href="#${birdsLayerId}"/>
-            <use href="#${signsLayerId}" xlink:href="#${signsLayerId}"/>
           </g>
         </g>
         <circle class="composition-lens__ring" cx="0" cy="0" r="1"/>
@@ -1657,53 +1391,52 @@ export function facetComposition(facets) {
     </g>
   </svg>`;
 
-  // Slot each campfire into the depth-sorted faces at its own depth so terrain
-  // and markers occlude it correctly.
   /** @param {any} face */
   const faceAttributes = (face) => {
     const meta = /** @type {any} */ (face.voxel?.meta);
     return meta?.facet != null ? { "data-facet": meta.facet } : null;
   };
-  /** @param {any[]} subset */
-  const renderFaces = (subset) => {
-    if (!subset.length) return "";
-    const subsetSvg = h.toSVG({
-      faces: subset,
-      viewBox,
-      dataAttributes: false,
-      faceAttributes,
-    });
-    const openTag = '<g transform="translate(0, 0)">';
-    const start = subsetSvg.indexOf(openTag);
-    if (start < 0) return "";
-    const end = subsetSvg.lastIndexOf("</g>");
-    return subsetSvg.slice(start + openTag.length, end);
-  };
-  const parts = [];
-  let chunk = [];
-  let faceIndex = 0;
-  for (const fire of fireGroups) {
-    while (
-      faceIndex < faces.length &&
-      (typeof faces[faceIndex].depth !== "number" ||
-        faces[faceIndex].depth >= fire.depth)
-    ) {
-      chunk.push(faces[faceIndex++]);
+  const facesSvg = h.toSVG({
+    faces,
+    viewBox,
+    dataAttributes: false,
+    faceAttributes,
+  });
+  const openTag = '<g transform="translate(0, 0)">';
+  const facesStart = facesSvg.indexOf(openTag);
+  const facesEnd = facesSvg.lastIndexOf("</g>");
+  const facesMarkup = facesStart >= 0 && facesEnd > facesStart
+    ? facesSvg.slice(facesStart + openTag.length, facesEnd)
+    : "";
+  let labelsMarkup = "";
+  for (const label of towerLabels) {
+    const lines = wrapTowerLabel(label.name.toUpperCase(), 10);
+    const fontSize = 14;
+    const lineHeight = fontSize * 1.25;
+    const blockHeight = (lines.length - 1) * lineHeight + fontSize * 0.72;
+    const top = 50 - blockHeight / 2;
+    const baseline0 = top + fontSize * 0.72;
+    const matrix = `matrix(${label.u.x.toFixed(4)} ${label.u.y.toFixed(4)} ${
+      label.v.x.toFixed(4)
+    } ${label.v.y.toFixed(4)} ${label.origin.x.toFixed(2)} ${
+      label.origin.y.toFixed(2)
+    })`;
+    let texts = "";
+    for (let i = 0; i < lines.length; i++) {
+      const y = baseline0 + i * lineHeight;
+      texts += `<text x="50" y="${
+        y.toFixed(1)
+      }" text-anchor="middle" style="fill:${label.accent};font-family:ui-sans-serif,system-ui,sans-serif;font-size:${fontSize}px;font-weight:700;letter-spacing:0.01em">${
+        escapeXml(lines[i])
+      }</text>`;
     }
-    if (chunk.length) {
-      parts.push(renderFaces(chunk));
-      chunk = [];
-    }
-    parts.push(fire.markup);
+    labelsMarkup +=
+      `<g class="composition-tower-label" transform="${matrix}" pointer-events="none">${texts}</g>`;
   }
-  while (faceIndex < faces.length) chunk.push(faces[faceIndex++]);
-  if (chunk.length) parts.push(renderFaces(chunk));
   const svg =
     `<svg class="composition-scene-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${
       viewBox.join(" ")
-    }" style="width:100%; height:100%;">${defs}<g id="${sceneLayerId}" transform="translate(0, 0)">${
-      parts.join("")
-    }</g></svg>${birdsOverlay}${signsSvg}`;
+    }" style="width:100%; height:100%;"><g id="${sceneLayerId}" transform="translate(0, 0)">${facesMarkup}${labelsMarkup}</g></svg>${birdsOverlay}${lensOverlay}`;
   const aspect = viewBox[2] / viewBox[3];
 
   const result = { svg, aspect };
@@ -1711,17 +1444,17 @@ export function facetComposition(facets) {
   return result;
 }
 
-const LENS_ZOOM = 2.4;
+const LENS_ZOOM = 4.4;
 const LENS_RADIUS_PX = 74;
 
 /**
- * Move and show the signpost magnifying lens under a pointer.
+ * Move and show the magnifying lens under a pointer.
  * @param {HTMLElement} container
  * @param {number} clientX
  * @param {number} clientY
  */
 export function updateCompositionLens(container, clientX, clientY) {
-  const svg = container.querySelector(".composition-signs-svg");
+  const svg = container.querySelector(".composition-lens-svg");
   const lens = container.querySelector(".composition-lens");
   const body = container.querySelector(".composition-lens__body");
   const content = container.querySelector(".composition-lens__content");

@@ -647,37 +647,44 @@ textarea {
     from var(--comp-feature-base) l c h / 0.95
   );
 
-  /* Earth palette, after the heerich terrain demo. */
-  --comp-terrain-sand: oklch(0.88 0.05 88);
-  --comp-terrain-grass: oklch(0.8 0.07 128);
-  --comp-terrain-forest: oklch(0.67 0.07 134);
-  --comp-terrain-rock: oklch(0.72 0.015 78);
-  --comp-terrain-snow: oklch(0.97 0.012 72);
-  --comp-terrain-shade: oklch(0.34 0.04 70);
-  --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.34);
-  --comp-clearing-top: oklch(0.77 0.06 72);
-  --comp-clearing-side: oklch(0.59 0.05 68);
-
-
-  --comp-fire-outer: oklch(0.62 0.17 32);
-  --comp-fire-mid: oklch(0.74 0.17 62);
-  --comp-fire-inner: oklch(0.9 0.12 92);
-  --comp-fire-glow: oklch(0.82 0.16 55);
-  --comp-fire-glow-opacity: 0.6;
-  --comp-smoke: oklch(0.54 0.015 245);
-  --comp-log: oklch(0.42 0.045 55);
-  --comp-stone-top: oklch(0.72 0.015 75);
-  --comp-stone-side: oklch(0.48 0.015 70);
-  --comp-stone-stroke: var(--comp-terrain-stroke);
+  /* Paper palette: terrain rides on the background; shade and ink give it form. */
+  --comp-canvas-bg: oklch(from var(--bg-color) calc(l - 0.025) c h);
+  --comp-terrain-base: var(--comp-canvas-bg);
+  --comp-terrain-shade: oklch(0.32 0.03 65);
+  --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.8);
+  --comp-interface-glass-top: oklch(
+    from var(--comp-interface-top) l c h / 0.22
+  );
+  --comp-interface-glass-front: oklch(
+    from var(--comp-interface-front) l c h / 0.32
+  );
+  --comp-interface-glass-side: oklch(
+    from var(--comp-interface-side) l c h / 0.42
+  );
+  --comp-interface-glass-stroke: oklch(
+    from var(--comp-interface-base) l c h / 0.8
+  );
+  --comp-feature-glass-top: oklch(
+    from var(--comp-feature-top) l c h / 0.22
+  );
+  --comp-feature-glass-front: oklch(
+    from var(--comp-feature-front) l c h / 0.32
+  );
+  --comp-feature-glass-side: oklch(
+    from var(--comp-feature-side) l c h / 0.42
+  );
+  --comp-feature-glass-stroke: oklch(
+    from var(--comp-feature-base) l c h / 0.8
+  );
+  --comp-transparent-top: color-mix(in oklab, white 12%, var(--text-color));
+  --comp-transparent-side: var(--text-color);
+  --comp-transparent-stroke: color-mix(
+    in oklab,
+    black 28%,
+    var(--text-color)
+  );
   --comp-bird-fill: oklch(0.99 0.005 90);
   --comp-bird-stroke: oklch(from var(--text-color) l c h / 0.85);
-  --comp-canvas-bg: oklch(from var(--bg-color) calc(l - 0.025) c h);
-  --comp-sign-post: oklch(0.43 0.055 55);
-  --comp-sign-board: oklch(0.5 0.06 58);
-  --comp-sign-grain: oklch(0.67 0.06 68 / 0.5);
-  --comp-sign-stroke: oklch(0.3 0.04 50 / 0.85);
-  --comp-sign-ink: oklch(0.97 0.008 90);
-  --comp-sign-nail: oklch(0.24 0.02 50);
   --comp-lens-ring: oklch(0.36 0.035 60 / 0.9);
   --comp-lens-handle: oklch(0.36 0.035 60 / 0.9);
 
@@ -716,7 +723,7 @@ textarea {
       will-change: transform;
     }
 
-    .composition-signs-svg {
+    .composition-lens-svg {
       inset: 0;
       pointer-events: none;
       position: absolute;
@@ -755,82 +762,6 @@ textarea {
       stroke-linejoin: round;
       stroke-width: 0.5;
       vector-effect: non-scaling-stroke;
-    }
-
-    .composition-smoke {
-      animation: composition-smoke-rise 6s ease-out infinite;
-      animation-delay: var(--smoke-delay, 0s);
-      animation-duration: var(--smoke-duration, 6s);
-      opacity: 0.85;
-      transform-box: fill-box;
-      transform-origin: center;
-    }
-
-    .composition-flame {
-      animation: composition-flame-flicker 1.1s ease-in-out infinite;
-      transform-box: fill-box;
-      transform-origin: 50% 100%;
-    }
-
-    .composition-flame--outer {
-      animation-delay: -0.2s;
-      fill: var(--comp-fire-outer);
-    }
-
-    .composition-flame--mid {
-      animation-delay: -0.55s;
-      animation-duration: 0.9s;
-      fill: var(--comp-fire-mid);
-    }
-
-    .composition-flame--inner {
-      animation-delay: -0.35s;
-      animation-duration: 0.75s;
-      fill: var(--comp-fire-inner);
-    }
-
-    .composition-ember {
-      animation: composition-ember-rise 2.6s ease-out infinite;
-      animation-delay: var(--ember-delay, 0s);
-      fill: var(--comp-fire-mid);
-      transform-box: fill-box;
-      transform-origin: center;
-    }
-
-    .composition-log {
-      fill: none;
-      stroke: var(--comp-log);
-      stroke-linecap: round;
-      stroke-width: calc(2.6 * var(--camp-scale, 1));
-    }
-
-    .composition-stone {
-      stroke: var(--comp-stone-stroke);
-      stroke-linejoin: round;
-      stroke-width: calc(0.35 * var(--camp-scale, 1));
-    }
-
-    .composition-stone--top {
-      fill: var(--comp-stone-top);
-    }
-
-    .composition-stone--side {
-      fill: var(--comp-stone-side);
-    }
-
-    .composition-fire-glow {
-      animation: composition-glow-pulse 2.4s ease-in-out infinite;
-      transform-box: fill-box;
-      transform-origin: center;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .composition-smoke,
-      .composition-flame,
-      .composition-ember,
-      .composition-fire-glow {
-        animation: none;
-      }
     }
 
     @media (width < 42rem) {
@@ -960,7 +891,11 @@ textarea {
   }
 
   .composition-view__swatch--neutral {
-    background-color: var(--comp-terrain-grass);
+    background-color: color-mix(
+      in oklab,
+      var(--comp-terrain-shade) 7%,
+      var(--comp-terrain-base)
+    );
     border: 1px solid var(--comp-terrain-stroke);
   }
 
@@ -971,72 +906,6 @@ textarea {
 }
 
 
-@keyframes composition-smoke-rise {
-  0% {
-    opacity: 0;
-    transform: translate(0, 6px) scale(0.6);
-  }
-
-  10% {
-    opacity: 1;
-  }
-
-  72% {
-    opacity: 0.8;
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(var(--smoke-drift, 8px), var(--smoke-rise, -20px))
-      scale(1.3);
-  }
-}
-
-@keyframes composition-flame-flicker {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1, 1) skewX(0deg);
-  }
-
-  35% {
-    opacity: 0.9;
-    transform: scale(1.04, 0.96) skewX(-0.9deg);
-  }
-
-  70% {
-    opacity: 1;
-    transform: scale(0.96, 1.05) skewX(0.9deg);
-  }
-}
-
-@keyframes composition-ember-rise {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(0.8);
-  }
-
-  20% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(var(--ember-dx, 0px), var(--ember-rise, -20px))
-      scale(0.35);
-  }
-}
-
-@keyframes composition-glow-pulse {
-  0%,
-  100% {
-    opacity: 0.85;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
 
 @media (prefers-color-scheme: dark) {
   .composition-view {
@@ -1048,41 +917,12 @@ textarea {
       0.49552082249860496 0.056052673525189174 11.185823191211629
     );
 
-    --comp-terrain-sand: oklch(0.36 0.035 82);
-    --comp-terrain-grass: oklch(0.34 0.045 132);
-    --comp-terrain-forest: oklch(0.27 0.04 138);
-    --comp-terrain-rock: oklch(0.36 0.015 75);
-    --comp-terrain-snow: oklch(0.52 0.015 72);
-    --comp-terrain-shade: oklch(0.1 0.01 75);
-    --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.26);
-    --comp-clearing-top: oklch(0.4 0.045 72);
-    --comp-clearing-side: oklch(0.26 0.032 68);
-
-
-    --comp-fire-outer: oklch(0.64 0.17 32);
-    --comp-fire-mid: oklch(0.77 0.16 62);
-    --comp-fire-inner: oklch(0.92 0.11 92);
-    --comp-fire-glow: oklch(0.88 0.16 58);
-    --comp-fire-glow-opacity: 0.55;
-    --comp-smoke: oklch(0.58 0.012 250);
-    --comp-log: oklch(0.26 0.035 52);
-    --comp-stone-top: oklch(0.45 0.015 75);
-    --comp-stone-side: oklch(0.28 0.015 70);
-    --comp-stone-stroke: oklch(0.14 0.015 68 / 0.7);
+    --comp-terrain-shade: oklch(0 0 0);
+    --comp-terrain-stroke: oklch(from var(--text-color) l c h / 0.65);
     --comp-bird-fill: oklch(0.97 0.01 90);
     --comp-bird-stroke: oklch(from var(--text-color) l c h / 0.9);
-    --comp-sign-post: oklch(0.36 0.04 55);
-    --comp-sign-board: oklch(0.43 0.045 58);
-    --comp-sign-grain: oklch(0.57 0.05 68 / 0.45);
-    --comp-sign-stroke: oklch(0.18 0.02 50 / 0.9);
-    --comp-sign-ink: oklch(0.92 0.01 90);
-    --comp-sign-nail: oklch(0.16 0.01 50);
     --comp-lens-ring: oklch(0.82 0.03 85 / 0.85);
     --comp-lens-handle: oklch(0.82 0.03 85 / 0.85);
-
-    .composition-fire-glow {
-      mix-blend-mode: screen;
-    }
   }
 }
 
@@ -1127,6 +967,10 @@ textarea {
     gap: var(--space-2xs);
     margin-left: auto;
     min-width: 0;
+
+    &.is-wrapped {
+      display: none;
+    }
   }
 
   .grid-filter--categories {
