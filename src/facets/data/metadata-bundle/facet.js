@@ -28,6 +28,8 @@ effect(() => {
  * @param {InputOrchestrator} input
  */
 export function audioFile(metadata, input) {
+  if (metadata.querySelector(AUDIO_FILE_NAME)) return;
+
   const el = document.createElement(AUDIO_FILE_NAME);
   el.setAttribute("input-selector", input.selector);
   metadata.append(el);

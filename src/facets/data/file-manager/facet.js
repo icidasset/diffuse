@@ -17,6 +17,10 @@ import {
   SCHEME as SCHEME_ATPROTO,
 } from "~/common/atproto/files.js";
 import { isAudioFile } from "~/components/input/common.js";
+import {
+  CLASS as AudioFileMetadata,
+  NAME as AUDIO_FILE_NAME,
+} from "~/components/metadata/audio-file/element.js";
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
 import {
   buildURI,
@@ -1156,8 +1160,8 @@ effect(() => {
   const tracks = tracksCol.state === "loaded" ? tracksCol.data : [];
 
   // Local tracks: ephemeral cache tracks (files cached locally, not yet
-  // uploaded to the cloud). The label is the original filename without its
-  // extension (e.g. "Artist - Title"); the CID is shown as a subtitle.
+  // uploaded to the cloud). Prefer the extracted tags (artist/title), falling
+  // back to the original filename without its extension; the CID is a subtitle.
   const localEntries = tracks
     .filter((t) =>
       t.uri.startsWith("ephemeral+cache://") && !pending.has(t.uri)
@@ -1166,7 +1170,7 @@ effect(() => {
       const cid = cidFromUri(t.uri);
       const original = ephemeralNames.get(t.uri) ?? cidNames.get(cid);
       return {
-        label: original ? stemOf(original) : cid,
+        label: metadataLabel(t) ?? (original ? stemOf(original) : cid),
         cid,
         uri: t.uri,
       };
@@ -1199,15 +1203,10 @@ effect(() => {
       .map((t) => {
         const cid = cidFromUri(t.uri);
         const original = cidNames.get(cid);
-        const title = t.tags?.title;
-        const artist = t.tags?.artist ??
-          (t.tags?.artists?.length ? t.tags.artists.join(", ") : undefined);
-        const tagsLabel = title || artist
-          ? [artist, title].filter(Boolean).join(" - ")
-          : undefined;
 
         return {
-          label: tagsLabel ?? (original ? stemOf(original) : trackLabel(t.uri)),
+          label: metadataLabel(t) ??
+            (original ? stemOf(original) : trackLabel(t.uri)),
           cid,
           uri: t.uri,
         };
@@ -1344,6 +1343,27 @@ processBtn?.addEventListener("click", async () => {
 ////////////////////////////////////////////
 // ACTIONS
 ////////////////////////////////////////////
+
+/**
+ * Builds an "Artist - Title" label from a track's tags, if either is present.
+ *
+ * @param {Track} track
+ * @returns {string | undefined}
+ */
+function metadataLabel(track) {
+  const rawTitle = track.tags?.title;
+  // Ignore the synthetic blob URL that the metadata fallback uses when a file
+  // has no readable tags, so the filename fallback can still be used.
+  const title = rawTitle && !rawTitle.startsWith("blob:")
+    ? rawTitle
+    : undefined;
+  const artist = track.tags?.artist ??
+    (track.tags?.artists?.length ? track.tags.artists.join(", ") : undefined);
+
+  return title || artist
+    ? [artist, title].filter(Boolean).join(" - ")
+    : undefined;
+}
 
 /**
  * Extracts a human-readable label from a track URI (the last path segment,
@@ -1695,11 +1715,17 @@ async function uploadTracks(sourceUri) {
   uploadState.value = "uploading";
 
   try {
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    const ephemeralTracks = tracks.filter((t) =>
+    let tracks = await Output.data(outputOrchestrator.tracks);
+    let ephemeralTracks = tracks.filter((t) =>
       t.uri.startsWith("ephemeral+cache://")
     );
 
+    if (ephemeralTracks.length === 0) return false;
+
+    tracks = await prepareLocalTracks();
+    ephemeralTracks = tracks.filter((t) =>
+      t.uri.startsWith("ephemeral+cache://")
+    );
     if (ephemeralTracks.length === 0) return false;
 
     // Reconstruct Files from the IDB-cached blobs. The uploaded file is
@@ -1720,9 +1746,13 @@ async function uploadTracks(sourceUri) {
       }),
     );
 
-    // Upload each file to the selected source's account.
-    await Promise.all(
-      files.map((file) => uploadConfigurator.upload({ file, uri: sourceUri })),
+    // Upload each file to the selected source's account, remembering the
+    // returned remote URI so local metadata follows the file after listing.
+    const uploads = await Promise.all(
+      files.map(async (file, index) => ({
+        uri: await uploadConfigurator.upload({ file, uri: sourceUri }),
+        track: /** @type {Track} */ (ephemeralTracks[index]),
+      })),
     );
 
     // Remove the ephemeral cache tracks (they're now in the cloud).
@@ -1744,7 +1774,7 @@ async function uploadTracks(sourceUri) {
     // on the process-tracks orchestrator) for reliability — the orchestrator
     // may not be fully initialised yet when this runs.
     const listed = await listSource(sourceUri, detachedTracks);
-    await outputOrchestrator.tracks.save(listed);
+    await outputOrchestrator.tracks.save(withUploadedMetadata(listed, uploads));
 
     return true;
   } catch (err) {
@@ -1933,8 +1963,13 @@ async function resumeUpload(scheme, refreshToken) {
       return;
     }
 
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    const ephemeralTracks = tracks.filter((t) =>
+    let tracks = await Output.data(outputOrchestrator.tracks);
+    let ephemeralTracks = tracks.filter((t) =>
+      t.uri.startsWith("ephemeral+cache://")
+    );
+
+    tracks = await prepareLocalTracks();
+    ephemeralTracks = tracks.filter((t) =>
       t.uri.startsWith("ephemeral+cache://")
     );
 
@@ -1948,14 +1983,18 @@ async function resumeUpload(scheme, refreshToken) {
     });
     const uri = placeholderTrack.uri;
 
+    /** @type {Array<{ uri: string; track: Track }>} */
+    let uploads = [];
+
     // Upload ephemeral tracks if any.
     if (ephemeralTracks.length > 0) {
       // Reconstruct Files from the IDB-cached blobs. The uploaded file is
       // named after its content ID with the original extension preserved
-      // (e.g. "bafy…foo.mp3"). The cached blob is itself a `File` and retains
-      // its `.name` across IDB round-trips, so it's a reliable fallback when
-      // `ephemeralNames` hasn't been seeded yet (e.g. right after an OAuth
-      // redirect).
+      // (e.g. "bafy…foo.mp3"), so duplicate uploads don't clobber each other
+      // and the filename is stable across re-uploads. The cached blob is
+      // itself a `File` and retains its `.name` across IDB round-trips, so it's
+      // a reliable fallback when `ephemeralNames` hasn't been seeded yet (e.g.
+      // right after an OAuth redirect).
       const files = await Promise.all(
         ephemeralTracks.map(async (track) => {
           const blob = await IDB.get(CACHE_KEY_PREFIX + track.uri);
@@ -1968,9 +2007,13 @@ async function resumeUpload(scheme, refreshToken) {
         }),
       );
 
-      // Upload each file to the account.
-      await Promise.all(
-        files.map((file) => uploadConfigurator.upload({ file, uri })),
+      // Upload each file to the account, remembering the returned remote URI
+      // so local metadata follows the file after listing.
+      uploads = await Promise.all(
+        files.map(async (file, index) => ({
+          uri: await uploadConfigurator.upload({ file, uri }),
+          track: /** @type {Track} */ (ephemeralTracks[index]),
+        })),
       );
     }
 
@@ -2006,7 +2049,7 @@ async function resumeUpload(scheme, refreshToken) {
     // on the process-tracks orchestrator) for reliability — the orchestrator
     // may not be fully initialised yet when this runs.
     const listed = await listSource(uri, detachedTracks);
-    await outputOrchestrator.tracks.save(listed);
+    await outputOrchestrator.tracks.save(withUploadedMetadata(listed, uploads));
 
     // Retry a pending delete if one was stored (e.g. the user tried to delete
     // a track but the token had expired — after reconnection the track is
@@ -2087,6 +2130,117 @@ function reconnectSync() {
 }
 
 /**
+ * Copy tags/stats from local ephemeral tracks onto the remote tracks that
+ * replaced them after upload. Uploaded files return the remote URI, and
+ * listings normally produce the same URI; match by CID as a fallback for
+ * inputs that normalize paths.
+ *
+ * @param {Track[]} tracks
+ * @param {ReadonlyArray<{ uri: string; track: Track }>} uploads
+ * @returns {Track[]}
+ */
+function withUploadedMetadata(tracks, uploads) {
+  if (uploads.length === 0) return tracks;
+
+  /** @type {Map<string, Track>} */
+  const byUri = new Map();
+  /** @type {Map<string, Track>} */
+  const byCid = new Map();
+
+  for (const { uri, track } of uploads) {
+    if (!track.tags && !track.stats) continue;
+    byUri.set(uri, track);
+    const cid = cidFromUri(uri);
+    if (cid) byCid.set(cid, track);
+  }
+
+  if (byUri.size === 0) return tracks;
+
+  return tracks.map((track) => {
+    const local = byUri.get(track.uri) ??
+      byCid.get(cidFromUri(track.uri));
+    if (!local) return track;
+
+    return {
+      ...track,
+      ...(local.stats ? { stats: local.stats } : {}),
+      ...(local.tags ? { tags: local.tags } : {}),
+    };
+  });
+}
+
+/**
+ * Get the foundation's audio-file metadata element, attaching it to the
+ * metadata configurator if the metadata-bundle prelude hasn't done so yet.
+ *
+ * @returns {Promise<InstanceType<typeof AudioFileMetadata>>}
+ */
+async function audioFileMetadata() {
+  const [metadata, input] = await Promise.all([
+    foundation.configurator.metadata(),
+    foundation.configurator.input(),
+  ]);
+  await customElements.whenDefined(AUDIO_FILE_NAME);
+
+  const existing = metadata.querySelector(AUDIO_FILE_NAME);
+  if (existing) {
+    return /** @type {InstanceType<typeof AudioFileMetadata>} */ (
+      /** @type {unknown} */ (existing)
+    );
+  }
+
+  const element = new AudioFileMetadata();
+  element.setAttribute("input-selector", input.selector);
+  metadata.append(element);
+  return element;
+}
+
+/**
+ * @param {Track} track
+ * @param {InstanceType<typeof AudioFileMetadata>} metadata
+ * @returns {Promise<Track>}
+ */
+async function withAudioFileMetadata(track, metadata) {
+  try {
+    return await metadata.patch(track);
+  } catch (err) {
+    console.warn("file-manager metadata error", err);
+    return track;
+  }
+}
+
+/**
+ * Ensure ephemeral local tracks have metadata (using the foundation's
+ * audio-file metadata element) and let the process-tracks orchestrator settle
+ * before they are uploaded to remote storage.
+ *
+ * @returns {Promise<Track[]>}
+ */
+async function prepareLocalTracks() {
+  const tracks = await Output.data(outputOrchestrator.tracks);
+  const missing = tracks.filter((track) =>
+    track.uri.startsWith("ephemeral+cache://") &&
+    (!track.tags || !track.stats)
+  );
+
+  if (missing.length === 0) return tracks;
+
+  const metadata = await audioFileMetadata();
+  const patched = await Promise.all(
+    missing.map((track) => withAudioFileMetadata(track, metadata)),
+  );
+  const patchedById = new Map(patched.map((track) => [track.id, track]));
+
+  await outputOrchestrator.tracks.save(
+    tracks.map((track) => patchedById.get(track.id) ?? track),
+  );
+
+  await processOrchestrator.process();
+
+  return await Output.data(outputOrchestrator.tracks);
+}
+
+/**
  * @param {File[]} files
  */
 async function cacheFiles(files) {
@@ -2109,9 +2263,12 @@ async function cacheFiles(files) {
     const existingTracks = await Output.data(outputOrchestrator.tracks);
     const existingUris = new Set(existingTracks.map((t) => t.uri));
     const newUris = uris.filter((uri) => !existingUris.has(uri));
-    await outputOrchestrator.tracks.save([
-      ...existingTracks,
-      ...newUris.map((uri) => {
+
+    const metadata = await audioFileMetadata();
+
+    /** @type {Track[]} */
+    const newTracks = await Promise.all(
+      newUris.map(async (uri) => {
         /** @type {Track} */
         const track = {
           $type: "sh.diffuse.output.track",
@@ -2121,9 +2278,20 @@ async function cacheFiles(files) {
           ephemeral: true,
           uri,
         };
-        return track;
+        return await withAudioFileMetadata(track, metadata);
       }),
+    );
+
+    await outputOrchestrator.tracks.save([
+      ...existingTracks,
+      ...newTracks,
     ]);
+
+    if (newTracks.length > 0) {
+      // Trigger the automatic process-tracks pass now that the local track
+      // metadata is ready, and wait for it to finish before remote uploading.
+      await processOrchestrator.process();
+    }
 
     // If in sync mode, auto-upload the newly cached tracks.
     if (syncScheme.value) {

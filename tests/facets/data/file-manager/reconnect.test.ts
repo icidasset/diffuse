@@ -660,6 +660,163 @@ describe("facets/data/file-manager", () => {
     }
   });
 
+  it("extracts local file metadata before automatic processing", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      await page.evaluate(async () => {
+        const { default: foundation } = await import(
+          "~/common/foundation.js"
+        );
+        const Output = await import("~/common/output.js");
+        const orchestrator = await foundation.orchestrator.processTracks({
+          disableWhenReady: true,
+        });
+        const original = orchestrator.process;
+        const calls = [];
+        orchestrator.process = async function (...args) {
+          const output = await foundation.orchestrator.output();
+          const tracks = await Output.data(output.tracks);
+          const local = tracks.find((track) =>
+            track.uri.startsWith("ephemeral+cache://")
+          );
+          calls.push({
+            hasTags: Boolean(local?.tags),
+            hasStats: Boolean(local?.stats),
+          });
+          return await original.apply(this, args);
+        };
+        window.__fileManagerProcessCalls = calls;
+
+        const input = document.querySelector("#local-folder-input");
+        if (!input) throw new Error("No folder input");
+
+        const bytes = await fetch("/testing/sample/audio.mp3").then((r) =>
+          r.arrayBuffer()
+        );
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([bytes], "original.mp3", { type: "audio/mpeg" }),
+        );
+
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      const result = await until(async () => {
+        const value = await page.evaluate(async () => {
+          const { default: foundation } = await import(
+            "~/common/foundation.js"
+          );
+          const Output = await import("~/common/output.js");
+          const output = await foundation.orchestrator.output();
+          const tracks = await Output.data(output.tracks);
+          const track = tracks.find((t) =>
+            t.uri.startsWith("ephemeral+cache://")
+          );
+          if (!track?.tags || !track?.stats) return undefined;
+
+          const calls = window.__fileManagerProcessCalls ?? [];
+          if (calls.length === 0) return undefined;
+
+          return {
+            title: track.tags.title ?? null,
+            bitrate: track.stats.bitrate ?? null,
+            processCalls: calls,
+            localNames: [
+              ...document.querySelectorAll("#local-list .file-item__name"),
+            ].map((name) => name.textContent ?? ""),
+          };
+        });
+        return value;
+      });
+
+      expect(result.title).toBe("Mr. Sandman");
+      expect(result.bitrate).toBe(143320);
+      expect(result.processCalls[0]).toEqual({
+        hasTags: true,
+        hasStats: true,
+      });
+      expect(result.localNames.length).toBe(1);
+      expect(result.localNames[0]).toContain("Mr. Sandman");
+      expect(result.localNames[0]).toContain("The Chordettes");
+      expect(result.localNames[0]).not.toContain("original");
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("keeps local metadata on uploaded remote tracks", async () => {
+    const server = startFakeWebdav([]);
+    await using browser = await launch();
+    const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
+
+    try {
+      await waitForPage(page);
+
+      await page.evaluate(openWebdavDialog, { args: ["new"] });
+      await page.evaluate(connectWebdav, {
+        args: [{ host: `127.0.0.1:${server.port}`, dir: server.dir }],
+      });
+
+      await until(async () =>
+        page.evaluate(() =>
+          document.querySelector("#stop-sync-btn")?.hidden === false
+        )
+      );
+
+      await page.evaluate(async () => {
+        const input = document.querySelector("#local-folder-input");
+        if (!input) throw new Error("No folder input");
+
+        const bytes = await fetch("/testing/sample/audio.mp3").then((r) =>
+          r.arrayBuffer()
+        );
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([bytes], "Mr. Sandman.mp3", { type: "audio/mpeg" }),
+        );
+
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      const uploaded = await until(async () => {
+        if (server.files.size === 0) return undefined;
+        return await page.evaluate(async () => {
+          const { default: foundation } = await import(
+            "~/common/foundation.js"
+          );
+          const Output = await import("~/common/output.js");
+          const output = await foundation.orchestrator.output();
+          const tracks = await Output.data(output.tracks);
+          const remote = tracks.find((track) =>
+            track.uri.startsWith("webdav://") && track.kind !== "placeholder"
+          );
+          if (!remote?.tags || !remote?.stats) return undefined;
+          return {
+            title: remote.tags.title ?? null,
+            bitrate: remote.stats.bitrate ?? null,
+            localCount: tracks.filter((track) =>
+              track.uri.startsWith("ephemeral+cache://")
+            ).length,
+          };
+        });
+      }, 1_500);
+
+      expect([...server.files].length).toBe(1);
+      expect(uploaded.title).toBe("Mr. Sandman");
+      expect(uploaded.bitrate).toBe(143320);
+      expect(uploaded.localCount).toBe(0);
+    } finally {
+      await page.close();
+      await server.http.shutdown();
+    }
+  });
+
   it("does not offer a new-source form when Firkin already has one", async () => {
     await using browser = await launch();
     const page = await browser.newPage(FILE_MANAGER_URL, NAVIGATE);
