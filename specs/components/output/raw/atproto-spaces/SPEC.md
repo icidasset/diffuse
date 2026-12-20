@@ -15,9 +15,10 @@ management, invite codes (with the epoch key), joining a shared library,
 multi-repo reads with read-only foreign records, and stop-sharing rotation (a
 new epoch, re-encrypted tracks, and re-invites on the next share). The
 configurator option is a local-first sync transformer with its own IndexedDB
-copy. Audio files uploaded by the File Manager are stored as public PDS blobs
-with `sh.diffuse.output.audioFile` records in the library Space, and streamed
-directly from the PDS with HTTP Range requests. Settings
+copy. Audio files uploaded by the File Manager are stored as PDS blobs with
+`sh.diffuse.output.audioFile` records in the library Space, and streamed through
+a service-worker signed proxy to `com.atproto.space.getBlob` with HTTP Range
+requests. Settings
 live in a separate private per-account Space
 (`sh.diffuse.output.settings`) with their own DEK/keyring, so they sync across
 the account's devices even while a library is shared and never use the library
@@ -49,7 +50,7 @@ published to the whole network.
 | One space or many? | **Two per account**: the library at `at:space/{did}/sh.diffuse.output.library/self`, and a private settings Space at `at:space/{did}/sh.diffuse.output.settings/self`. The settings Space is always personal and is never shared. |
 | One record or a blob per collection? | **Hybrid.** Facets, settings and collaborations are one record per item. Tracks are one CBOR blob per URI scheme (`trackBundle`); playlist items are one CBOR blob per playlist (`playlistItemBundle`). This keeps large libraries to a handful of writes and avoids PDS rate limits. |
 | Which SDK? | **atcute**, using `@atcute/client` + the space lexicons from `@atcute/atproto` v5. Do *not* use `@atcute/space` directly for CRUD; it is a primitives package. The official `@atproto/lex-space` is a valid alternative but would add a second OAuth/identity stack. See [SDK choice](#sdk-choice). |
-| Encryption? | **Mandatory.** A non-extractable device key in IndexedDB wraps the data keys, so reloads never prompt; a 256-bit recovery code is the cross-device path; passkeys are optional. Library keyrings default to **convenience** mode (passkey wraps stored in the Space so synced passkeys unlock on new devices); PQ-strict mode remains supported in the format. Symmetric wrapping only. Field-level encryption of `tracks.uri`; settings values are encrypted with a separate settings-Space DEK. Library keyrings are epoch-aware (`v: 2`) with per-epoch unlock and epoch-tagged envelopes. Scrobbler sessions sync through the private settings Space, never through a shared library key. There is no way to turn encryption off. Audio file blobs are the exception: they are stored unencrypted so they can be range-streamed directly from the PDS. See [Encryption and secrets](#encryption-and-secrets). |
+| Encryption? | **Mandatory.** A non-extractable device key in IndexedDB wraps the data keys, so reloads never prompt; a 256-bit recovery code is the cross-device path; passkeys are optional. Library keyrings default to **convenience** mode (passkey wraps stored in the Space so synced passkeys unlock on new devices); PQ-strict mode remains supported in the format. Symmetric wrapping only. Field-level encryption of `tracks.uri`; settings values are encrypted with a separate settings-Space DEK. Library keyrings are epoch-aware (`v: 2`) with per-epoch unlock and epoch-tagged envelopes. Scrobbler sessions sync through the private settings Space, never through a shared library key. There is no way to turn encryption off. Audio file blobs are the exception: they are stored unencrypted and streamed through the service-worker signed proxy. See [Encryption and secrets](#encryption-and-secrets). |
 | Shared libraries? | **Phase 2.** Start with a plain memberspace; use Atmosphere Groups (`org.atgrp.*`) when a group identity, roles, invites, and moderation are needed. Encryption uses per-epoch group keys with per-member wraps ([details](#shared-libraries-and-epochs-2a)). |
 | Offline? | **Local-first.** The library collections read from an IndexedDB wrapper and settings read from a per-account local store; both sync when the relevant Space is online and unlocked. |
 
@@ -817,13 +818,16 @@ Files uploaded by the File Manager are stored as plaintext PDS blobs plus one
 The output element exposes `uploadAudioFile`, `listAudioFiles`,
 `getAudioFileRecord`, `getAudioFileURL` and `deleteAudioFile` for the
 main-thread uploader/input elements. Playback resolves the record by rkey and
-returns a public `com.atproto.sync.getBlob` URL on the author's PDS
-(`{pds}/xrpc/com.atproto.sync.getBlob?did={repo}&cid={cid}`), so the browser's
-audio element streams and seeks natively with HTTP Range requests. This means
-the blob is not end-to-end encrypted: anyone who knows the repo DID and CID can
-fetch it, though the CID is only discoverable through the private Space
-record. Deletes remove the metadata record (the PDS garbage-collects the
-unreferenced blob).
+returns a generic same-origin service-worker proxy URL (`__diffuse/proxy`)
+carrying the upstream URL and signed space-credential headers. Space blobs are served by
+`com.atproto.space.getBlob`, which requires auth as the repo's account or a
+space credential; the public `com.atproto.sync.getBlob` endpoint does not serve
+space blobs (`BlobNotFound`). The service worker moves the signed headers from
+the URL onto the upstream request and forwards `HEAD` and `Range`, so the
+browser's audio element streams and seeks natively. The blob is not end-to-end
+encrypted, but Space access control still applies. If the PDS does not support
+`Range`, metadata extraction falls back to a streaming GET. Deletes remove the
+metadata record (the PDS garbage-collects the unreferenced blob).
 
 Track/file URIs use the official SpaceRecordUri format:
 
@@ -840,9 +844,8 @@ at:space/<spaceDid>/<spaceType>/<skey>
 In a shared library, members can resolve each other's audio files: the input
 passes the record's repo into the output element, which reads the metadata
 record from that member's repo through the Space reader (space credential) and
-builds the public `com.atproto.sync.getBlob` URL on that member's PDS.
-Reliability therefore depends on the member's PDS serving the blob and its
-Range requests.
+signs headers for that member's repo. The proxy requests the blob from that
+member's PDS.
 
 ### Settings and scrobbler sessions
 

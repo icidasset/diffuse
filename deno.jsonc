@@ -110,6 +110,7 @@
   "exports": {
     // .js
     "./common/atproto.js": "./src/common/atproto.js",
+    "./common/auth-proxy.js": "./src/common/auth-proxy.js",
     "./common/atproto/files.js": "./src/common/atproto/files.js",
     "./common/bundles.js": "./src/common/bundles.js",
     "./oauth/atproto.js": "./src/oauth/atproto.js",

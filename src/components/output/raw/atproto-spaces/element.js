@@ -2,7 +2,8 @@ import { Client, ClientResponseError, ok } from "@atcute/client";
 import { decode, encode } from "@atcute/cbor";
 import { base64url } from "iso-base/rfc4648";
 
-import { buildBlobURL, mimeType } from "~/common/atproto/files.js";
+import { buildAuthProxyURL } from "~/common/auth-proxy.js";
+import { mimeType } from "~/common/atproto/files.js";
 import { computed, signal } from "~/common/signal.js";
 import { BroadcastedOutputElement, outputManager } from "../../common.js";
 import { defineElement } from "~/common/element.js";
@@ -572,18 +573,35 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   }
 
   /**
-   * Build the public PDS URL for streaming an audio file blob. Pass `repo` to
-   * stream a space member's blob in a shared library.
+   * Build a same-origin service-worker proxy URL for streaming an audio file
+   * blob through the signed `com.atproto.space.getBlob` endpoint. Pass `repo`
+   * to stream a space member's blob in a shared library.
    *
    * @param {string} cid
    * @param {string} [repo]
-   * @returns {Promise<string>}
+   * @param {number} [size]
+   * @returns {Promise<{ url: string; expiresAt: number }>}
    */
-  async getAudioFileURL(cid, repo) {
+  async getAudioFileURL(cid, repo, size) {
     const ready = await this.#ensureReady();
     const targetRepo = repo ?? ready.did;
     const pds = await resolvePds(targetRepo);
-    return buildBlobURL(pds, { repo: targetRepo, cid });
+    const reader = this.#ensureReader(ready.space);
+    const { headers, expiresAt } = await reader.signedHeaders(targetRepo);
+
+    const target = new URL("/xrpc/com.atproto.space.getBlob", pds);
+    target.searchParams.set("space", ready.space);
+    target.searchParams.set("repo", targetRepo);
+    target.searchParams.set("cid", cid);
+
+    return {
+      url: buildAuthProxyURL(location.href, {
+        url: target.href,
+        headers,
+        size,
+      }),
+      expiresAt,
+    };
   }
 
   /**

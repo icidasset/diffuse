@@ -3,7 +3,6 @@ import { expect } from "@std/expect";
 
 import {
   AUDIO_MIME_TYPES,
-  buildBlobURL,
   buildFileURI,
   buildSpaceURI,
   mimeType,
@@ -58,13 +57,5 @@ describe("common/atproto/files", () => {
     expect(mimeType("Track.unknown")).toBe("application/octet-stream");
     expect(AUDIO_MIME_TYPES).toContain("audio/mpeg");
     expect(AUDIO_MIME_TYPES).toContain("audio/x-ms-wma");
-  });
-
-  it("builds a public PDS blob URL for direct streaming", () => {
-    expect(
-      buildBlobURL("https://pds.example", { repo: DID, cid: "bafyblob" }),
-    ).toBe(
-      "https://pds.example/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aabc123&cid=bafyblob",
-    );
   });
 });

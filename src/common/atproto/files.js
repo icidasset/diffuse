@@ -35,23 +35,6 @@ export function buildFileURI({ space, repo, rkey }) {
 }
 
 /**
- * Build an unauthenticated PDS URL for streaming one audio file blob.
- *
- * `com.atproto.sync.getBlob` is public, so the audio element can play and seek
- * directly with HTTP Range requests.
- *
- * @param {string} pds PDS origin (e.g. `https://pds.example`).
- * @param {{ repo: string; cid: string }} file
- * @returns {string}
- */
-export function buildBlobURL(pds, { repo, cid }) {
-  const url = new URL("/xrpc/com.atproto.sync.getBlob", pds);
-  url.searchParams.set("did", repo);
-  url.searchParams.set("cid", cid);
-  return url.href;
-}
-
-/**
  * Parse an official SpaceRef used as the input/source URI.
  *
  * @param {string} uri

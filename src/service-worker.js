@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { isAudioFile } from "~/components/input/common.js";
+import { parseAuthProxyURL } from "~/common/auth-proxy.js";
 import { create as createCid } from "./common/cid.js";
 
 /** @type {Record<string, string>} */
@@ -91,8 +92,9 @@ self.addEventListener("fetch", (_event) => {
 
   if (!request.url.startsWith("http")) return;
 
-  // Intercept credentialed URLs before the offline cache (any method).
-  const intercepted = interceptCredentials(request);
+  // Intercept authenticated requests before the media/range skips and the
+  // offline cache (any method).
+  const intercepted = interceptAuthenticatedRequest(request);
   if (intercepted) {
     event.respondWith(intercepted);
     return;
@@ -121,20 +123,28 @@ self.addEventListener("fetch", (_event) => {
 });
 
 ////////////////////////////////////////////
-// CREDENTIAL INTERCEPT
+// AUTHENTICATED REQUESTS
 ////////////////////////////////////////////
 
 /**
- * If the request URL contains a `_auth` query parameter (base64 Basic credentials),
- * strip it and re-issue the request with a proper Authorization header instead.
- * Also handles the legacy `user:pass@host` form for any callers that still use it.
+ * Re-issue an authenticated request with credentials where the browser or media
+ * element couldn't put them.
  *
- * Returns a Promise<Response> when credentials are detected, or null to fall through.
+ * - Same-origin `__diffuse/proxy` URLs carry an upstream target URL and header
+ *   map in query parameters.
+ * - `diffuse:basic-auth` (base64 Basic credentials) and the legacy
+ *   `user:pass@host` form are converted into an Authorization header.
+ *
+ * Returns a Promise<Response> when the request should be intercepted, or null
+ * to fall through.
  *
  * @param {Request} request
  * @returns {Promise<Response> | null}
  */
-function interceptCredentials(request) {
+function interceptAuthenticatedRequest(request) {
+  const target = parseAuthProxyURL(request.url);
+  if (target) return fetchProxied(request, target);
+
   const url = new URL(request.url);
 
   if (url.username) {
@@ -165,6 +175,59 @@ function interceptCredentials(request) {
     method: request.method,
     headers,
     signal: request.signal,
+  });
+}
+
+/**
+ * @param {Request} request
+ * @param {{ url: string; headers: Record<string, string>; size?: number }} target
+ * @returns {Promise<Response>}
+ */
+function fetchProxied(request, target) {
+  const range = request.headers.get("range");
+  const ifRange = request.headers.get("if-range");
+  const headers = new Headers(target.headers);
+
+  if (range) headers.set("Range", range);
+  if (ifRange) headers.set("If-Range", ifRange);
+
+  return fetch(target.url, {
+    method: request.method,
+    headers,
+    signal: request.signal,
+  }).then((response) => normalizeRangeResponse(response, range, target.size));
+}
+
+/**
+ * Some servers honour Range without exposing `Content-Range` through CORS. We
+ * know the requested range and the total size (when provided), so reconstruct
+ * the header for the media element and the range tokenizer.
+ *
+ * @param {Response} response
+ * @param {string | null} range
+ * @param {number | undefined} size
+ * @returns {Response}
+ */
+function normalizeRangeResponse(response, range, size) {
+  if (response.status !== 206) return response;
+
+  const headers = new Headers(response.headers);
+  headers.set("Accept-Ranges", "bytes");
+
+  if (!headers.has("Content-Range") && range) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
+    const length = Number(headers.get("content-length"));
+    if (match && Number.isFinite(length) && length > 0) {
+      const start = Number(match[1]);
+      const end = start + length - 1;
+      headers.set("Content-Range", `bytes ${start}-${end}/${size ?? "*"}`);
+    }
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
   });
 }
 

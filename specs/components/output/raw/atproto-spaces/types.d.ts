@@ -197,10 +197,15 @@ export type ATProtoSpacesOutputElement = OutputElement & {
   ): Promise<ATProtoAudioFileRecord>;
 
   /**
-   * Build the public PDS URL for streaming an audio file blob. Pass `repo` to
+   * Build a service-worker proxy URL for streaming an audio file blob through
+   * the authenticated `com.atproto.space.getBlob` endpoint. Pass `repo` to
    * stream a member's blob in a shared library.
    */
-  getAudioFileURL(cid: string, repo?: string): Promise<string>;
+  getAudioFileURL(
+    cid: string,
+    repo?: string,
+    size?: number,
+  ): Promise<{ url: string; expiresAt: number }>;
 
   /** Delete an audio-file metadata record. */
   deleteAudioFile(rkey: string): Promise<void>;

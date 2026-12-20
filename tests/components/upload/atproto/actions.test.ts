@@ -61,7 +61,10 @@ describe("components/upload/atproto actions", () => {
       };
       element.getAudioFileURL = async (cid, repo) => {
         urlCalls.push({ cid, repo });
-        return `https://pds.example/xrpc/com.atproto.sync.getBlob?did=${repo}&cid=${cid}`;
+        return {
+          url: `https://diffuse.sh/__diffuse/proxy?cid=${cid}`,
+          expiresAt: 123,
+        };
       };
       element.deleteAudioFile = async (rkey) => {
         records.delete(rkey);

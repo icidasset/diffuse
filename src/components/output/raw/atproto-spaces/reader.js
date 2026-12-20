@@ -184,6 +184,18 @@ export function createSpaceReader({
   }
 
   /**
+   * Signed headers for reading from one writer's PDS, plus the credential's
+   * expiry in Unix seconds.
+   *
+   * @param {string} audience Writer DID (the repo being read).
+   * @returns {Promise<{ headers: Record<string, string>; expiresAt: number }>}
+   */
+  async function signedHeaders(audience) {
+    const headers = await headersFor(audience);
+    return { headers, expiresAt: Math.floor(expiresAt / 1000) };
+  }
+
+  /**
    * The latest state of every repo in the space's writer set.
    *
    * Returns the union entries from `com.atproto.space.listWriters`:
@@ -280,7 +292,7 @@ export function createSpaceReader({
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  return { space, authority, listWriters, listRecords, getBlob };
+  return { space, authority, listWriters, listRecords, getBlob, signedHeaders };
 }
 
 /**

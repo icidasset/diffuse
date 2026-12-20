@@ -226,10 +226,14 @@ export async function resolve({ uri }) {
     if (!did || !space || file.space !== space) return undefined;
 
     const record = await out.getAudioFileRecord(file.rkey, file.repo);
-    const url = await out.getAudioFileURL(record.cid, file.repo);
+    const resolved = await out.getAudioFileURL(
+      record.cid,
+      file.repo,
+      record.size,
+    );
     return {
-      url,
-      expiresAt: Infinity,
+      url: resolved.url,
+      expiresAt: resolved.expiresAt,
       mimeType: record.mimeType || mimeType(record.name),
     };
   } catch {

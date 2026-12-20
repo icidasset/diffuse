@@ -222,7 +222,6 @@ export async function musicMetadataTags({
       resolveUrl: false,
     });
     httpClient.resolvedUrl = urls.get;
-    const getHeadInfo = httpClient.getHeadInfo;
 
     // Link the caller's abort signal to the range-reading HttpClient so an
     // artwork timeout can cancel the underlying HTTP request (instead of
@@ -236,39 +235,48 @@ export async function musicMetadataTags({
     // overriding it to `true` on a server that does NOT actually support ranges
     // makes `@tokenizer/range` read the whole stream to locate metadata/artwork,
     // which turns a one-millisecond tail read into a minutes-long full download
-    // (stalling cover art behind it). If HEAD does not advertise range support,
-    // probe with a ranged GET because some servers (e.g. AT Protocol PDS blobs)
-    // honour Range without setting `Accept-Ranges` on HEAD.
+    // (stalling cover art behind it). Only trust a successful HEAD: some PDSes
+    // only support GET on blob endpoints, and a failed HEAD body length must
+    // not be mistaken for the file size. If HEAD does not advertise range
+    // support, probe with a ranged GET because some servers (e.g. proxied space
+    // blobs) honour Range without setting `Accept-Ranges` on HEAD.
     /** @type {any} */ (httpClient).getHeadInfo = async () => {
-      /** @type {any} */
-      let info = { size: undefined, acceptPartialRequests: false };
+      /** @type {number | undefined} */
+      let size;
+      /** @type {string | undefined} */
+      let mimeType;
+      let acceptPartialRequests = false;
 
       try {
-        const head = await getHeadInfo.call(httpClient);
-        if (head) {
-          info = {
-            ...head,
-            size: Number.isFinite(head.size) ? head.size : undefined,
-            acceptPartialRequests: head.acceptPartialRequests === true,
-          };
+        const response = await fetch(urls.head, { method: "HEAD", signal });
+        if (response.ok) {
+          const length = response.headers.get("content-length");
+          size = length !== null && /^\d+$/.test(length)
+            ? Number.parseInt(length, 10)
+            : undefined;
+          mimeType = response.headers.get("content-type") ?? undefined;
+          acceptPartialRequests =
+            (response.headers.get("accept-ranges") ?? "").trim()
+              .toLowerCase() === "bytes";
         }
       } catch {
         // HEAD may not be implemented; probe with a ranged GET below.
       }
 
-      if (info.acceptPartialRequests && Number.isFinite(info.size)) return info;
+      if (acceptPartialRequests && size !== undefined) {
+        return { size, mimeType, acceptPartialRequests: true };
+      }
 
       const probe = await probeRangeSupport(urls.get, signal);
       if (probe) {
         return {
-          ...info,
-          size: info.size ?? probe.size,
-          mimeType: info.mimeType ?? probe.mimeType,
+          size: probe.size ?? size,
+          mimeType: probe.mimeType ?? mimeType,
           acceptPartialRequests: true,
         };
       }
 
-      return { ...info, acceptPartialRequests: false };
+      return { size, mimeType, acceptPartialRequests: false };
     };
 
     try {

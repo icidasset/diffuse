@@ -135,7 +135,7 @@ export default {
       url: "components/input/atproto/element.js",
       title: "Atmosphere",
       desc:
-        "Audio files in the user's Atmosphere library Space. Lists audioFile records, uploads PDS blobs, and resolves files to public Range-streamable blob URLs.",
+        "Audio files in the user's Atmosphere library Space. Lists audioFile records, uploads PDS blobs, and resolves files to signed service-worker-proxied Range-streamable blob URLs.",
     },
     {
       url: "components/input/dropbox/element.js",
