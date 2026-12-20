@@ -207,6 +207,12 @@ export type ATProtoSpacesOutputElement = OutputElement & {
     size?: number,
   ): Promise<{ url: string; expiresAt: number }>;
 
+  /**
+   * Download an audio file blob through the authenticated Space endpoint, for
+   * callers that need random access to the whole file (metadata parsing).
+   */
+  getAudioFileBytes(cid: string, repo?: string): Promise<Uint8Array>;
+
   /** Delete an audio-file metadata record. */
   deleteAudioFile(rkey: string): Promise<void>;
 

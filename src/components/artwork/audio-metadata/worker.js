@@ -33,7 +33,11 @@ export async function get({ data: track, ports }) {
   const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   try {
-    const resGet = await input.resolve({ method: "GET", uri: track.uri });
+    const resGet = await input.resolve({
+      method: "GET",
+      uri: track.uri,
+      wholeFile: true,
+    });
     if (!resGet) {
       // Couldn't obtain the stream/url — a transient input failure, NOT a
       // confirmation that the track has no artwork. Throw so the artwork
@@ -42,9 +46,10 @@ export async function get({ data: track, ports }) {
       throw new Error("audio-metadata: input.resolve returned no result");
     }
 
-    const resHead = "stream" in resGet
-      ? undefined
-      : await input.resolve({ method: "HEAD", uri: track.uri });
+    const resHead =
+      "stream" in resGet || ("url" in resGet && resGet.url.startsWith("blob:"))
+        ? undefined
+        : await input.resolve({ method: "HEAD", uri: track.uri });
 
     const trackUri = URI.parse(track.uri);
     const trackPathParts = trackUri.path?.split("/");
