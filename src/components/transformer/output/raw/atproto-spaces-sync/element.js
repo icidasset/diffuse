@@ -153,7 +153,9 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
           const remoteCol = remoteAny[name].collection();
           if (remoteCol.state !== "loaded") return;
 
-          const remoteData = Array.isArray(remoteCol.data) ? remoteCol.data : [];
+          const remoteData = Array.isArray(remoteCol.data)
+            ? remoteCol.data
+            : [];
           const dataForRemote = this.#mergeRecords(name, data, remoteData);
 
           void remoteAny[name].save(dataForRemote).then(() => {
@@ -196,6 +198,16 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
   }
 
   // SYNC
+
+  /**
+   * Sync local collections with the Space now, joining an in-flight sync if
+   * one is already running.
+   *
+   * @returns {Promise<void>}
+   */
+  sync() {
+    return this.#sync();
+  }
 
   /**
    * @returns {Promise<void>}

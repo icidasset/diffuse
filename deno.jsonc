@@ -203,6 +203,8 @@
     "./components/orchestrator/cooperative-playlists/element.js": "./src/components/orchestrator/cooperative-playlists/element.js",
     "./components/orchestrator/cover-groups/element.js": "./src/components/orchestrator/cover-groups/element.js",
     "./components/orchestrator/favourites/element.js": "./src/components/orchestrator/favourites/element.js",
+    "./components/orchestrator/file-manager/common.js": "./src/components/orchestrator/file-manager/common.js",
+    "./components/orchestrator/file-manager/element.js": "./src/components/orchestrator/file-manager/element.js",
     "./components/orchestrator/media-session/element.js": "./src/components/orchestrator/media-session/element.js",
     "./components/orchestrator/notifications/output/element.js": "./src/components/orchestrator/notifications/output/element.js",
     "./components/orchestrator/notifications/scrobbling/element.js": "./src/components/orchestrator/notifications/scrobbling/element.js",

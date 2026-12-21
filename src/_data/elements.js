@@ -247,6 +247,12 @@ export default {
         "Mark tracks as favourites. Automatically creates an unordered 'Favourites' playlist.",
     },
     {
+      url: "components/orchestrator/file-manager/element.js",
+      title: "File Manager",
+      desc:
+        "Owns File Manager operations over tracks and storage: caching local files, uploading them to a sync destination, listing remote files, removing tracks, and tracking sync state.",
+    },
+    {
       url: "components/orchestrator/media-session/element.js",
       title: "Media Session",
       desc:

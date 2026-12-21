@@ -1,27 +1,13 @@
-import * as TID from "@atcute/tid";
-import * as IDB from "idb-keyval";
 import { html, nothing, render as litRender } from "lit-html";
 
 import * as Output from "~/common/output.js";
+import { SCHEME as SCHEME_EPHEMERAL_CACHE } from "~/components/input/ephemeral-cache/constants.js";
+import { SCHEME as SCHEME_FIRKIN } from "~/common/firkin/files.js";
 import {
-  CACHE_KEY_PREFIX,
-  SCHEME as SCHEME_EPHEMERAL_CACHE,
-} from "~/components/input/ephemeral-cache/constants.js";
-import {
-  parseBlobURI,
-  SCHEME as SCHEME_FIRKIN,
-} from "~/common/firkin/files.js";
-import {
-  parseFileURI as parseAtprotoFileURI,
   parseSourceURI as parseAtprotoSourceURI,
   SCHEME as SCHEME_ATPROTO,
 } from "~/common/atproto/files.js";
 import { isAudioFile } from "~/components/input/common.js";
-import {
-  CLASS as AudioFileMetadata,
-  NAME as AUDIO_FILE_NAME,
-} from "~/components/metadata/audio-file/element.js";
-import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
 import {
   buildURI,
   parseURI as parseS3URI,
@@ -32,8 +18,16 @@ import {
   parseURI as parseWebdavURI,
 } from "~/components/input/webdav/common.js";
 import { SCHEME as SCHEME_WEBDAV } from "~/components/input/webdav/constants.js";
-import { effect, signal } from "~/common/signal.js";
-import { safeDecodeURIComponent } from "~/common/utils.js";
+import { effect } from "~/common/signal.js";
+import {
+  cidFromUri,
+  metadataLabel,
+  SCHEME_LABELS,
+  sourcePrefix,
+  stemOf,
+  trackLabel,
+  uriScheme,
+} from "~/components/orchestrator/file-manager/common.js";
 import foundation from "~/common/foundation.js";
 
 /**
@@ -43,29 +37,6 @@ import foundation from "~/common/foundation.js";
  * @import {Bucket} from "@specs/components/input/s3/types.d.ts"
  * @import {Server} from "@specs/components/input/webdav/types.d.ts"
  */
-
-/** Human-readable labels for upload component schemes. */
-/** @type {Record<string, string>} */
-const SCHEME_LABELS = {
-  [SCHEME_ATPROTO]: "Atmosphere",
-  [SCHEME_DROPBOX]: "Dropbox",
-  [SCHEME_FIRKIN]: "Firkin",
-  [SCHEME_S3]: "S3",
-  [SCHEME_WEBDAV]: "WebDAV",
-};
-
-/** Directory in the cloud where uploaded files are stored. */
-const UPLOAD_DIRECTORY = "/Diffuse";
-
-/** IDB key for persisting the sync scheme across sessions. */
-const SYNC_SCHEME_KEY = "file-manager:sync-scheme";
-
-/** IDB key for storing a pending delete path (retried after reconnection). */
-const PENDING_DELETE_KEY = "file-manager:pending-delete";
-
-/** IDB key for a persisted map of CID → original filename, so the
- * "Artist - Title" label survives upload (remote tracks) and reloads. */
-const CID_NAMES_KEY = "file-manager:cid-names";
 
 foundation.setup({ title: "File Manager" });
 
@@ -79,12 +50,14 @@ const [
   uploadConfigurator,
   sourcesOrchestrator,
   processOrchestrator,
+  fileManager,
 ] = await Promise.all([
   foundation.configurator.input(),
   foundation.orchestrator.output(),
   foundation.configurator.upload(),
   foundation.orchestrator.sources(),
   foundation.orchestrator.processTracks({ disableWhenReady: true }),
+  foundation.orchestrator.fileManager(),
 ]);
 
 await Promise.all([
@@ -93,31 +66,11 @@ await Promise.all([
   customElements.whenDefined(uploadConfigurator.localName),
   customElements.whenDefined(sourcesOrchestrator.localName),
   customElements.whenDefined(processOrchestrator.localName),
+  customElements.whenDefined(fileManager.localName),
 ]);
 
-/** Maps ephemeral cache URIs to their original filename. */
-const ephemeralNames = new Map();
-
-/** Maps a content CID to its original filename. Persisted to IDB so the label
- * is available for remote tracks (after upload) and across reloads. */
-const cidNames = new Map();
-
-/** Bumped whenever `ephemeralNames` or `cidNames` is updated so the reactive
- * effect re-fires (they're plain Maps, not signals). */
-const namesVersion = signal(0);
-
-/** Tracks the upload button state: "idle", "caching", or "uploading". */
-const uploadState = signal(
-  /** @type {"idle" | "caching" | "uploading"} */ ("idle"),
-);
-
-/** The scheme currently being synced with (e.g. "dropbox"), or null. */
-const syncScheme = signal(/** @type {string | null} */ (null));
-
-/** Track URIs whose deletion is in flight. They are filtered out of the lists
- * immediately, so deleting doesn't wait for the (possibly slow) cloud
- * round-trip. */
-const pendingRemovals = signal(/** @type {Set<string>} */ (new Set()));
+const ephemeralNames = fileManager.ephemeralNames;
+const cidNames = fileManager.cidNames;
 
 ////////////////////////////////////////////
 // UI
@@ -617,7 +570,14 @@ dropzone?.addEventListener("drop", async (e) => {
   await cacheFiles(files);
 });
 
-stopSyncBtn?.addEventListener("click", () => stopSyncing());
+stopSyncBtn?.addEventListener("click", async () => {
+  setError(null);
+  try {
+    await fileManager.stopSyncing();
+  } catch (err) {
+    setError(err instanceof Error ? err.message : "Failed to stop syncing");
+  }
+});
 
 ////////////////////////////////////////////
 // CONNECT SOURCE DIALOG
@@ -968,12 +928,14 @@ async function selectExistingSource(config, uri, disabled) {
 
     if (disabled) await sourcesOrchestrator.toggle(uri);
 
+    await fileManager.beginSync(config.scheme, uri);
     connectSourceDialog?.close();
-    await beginSync(config.scheme, uri);
   } catch (err) {
-    setConnectSourceError(
-      err instanceof Error ? err.message : "Failed to start syncing",
-    );
+    const message = err instanceof Error
+      ? err.message
+      : "Failed to start syncing";
+    if (connectSourceDialog?.open) setConnectSourceError(message);
+    else setError(message);
   } finally {
     setConnectSourceBusy(false);
   }
@@ -1033,22 +995,12 @@ connectSourceForm?.addEventListener("submit", async (e) => {
       return;
     }
 
-    // Add the source, the same way the Connect page does.
-    const now = new Date().toISOString();
-    /** @type {Track} */
-    const placeholderTrack = sourceTrack ?? {
-      $type: "sh.diffuse.output.track",
-      id: TID.now(),
-      createdAt: now,
-      updatedAt: now,
-      kind: "placeholder",
-      uri,
-    };
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    await outputOrchestrator.tracks.save([...tracks, placeholderTrack]);
-
+    await fileManager.connectSource({
+      scheme: config.scheme,
+      sourceUri: config.build ? uri : undefined,
+      sourceTrack,
+    });
     connectSourceDialog.close();
-    await beginSync(config.scheme, uri);
   } catch (err) {
     setConnectSourceError(
       err instanceof Error ? err.message : "Failed to connect the source",
@@ -1093,7 +1045,11 @@ document.querySelector("#connect-source-cancel-btn")?.addEventListener(
 
     if (refreshToken) {
       // Don't await — let the page render while the upload runs.
-      resumeUpload(uploadingScheme, refreshToken);
+      fileManager.resumeUpload(uploadingScheme, refreshToken).catch((err) => {
+        setError(
+          err instanceof Error ? err.message : "Failed to upload tracks",
+        );
+      });
     } else {
       setError("Authorization failed. Please try again.");
     }
@@ -1104,58 +1060,15 @@ document.querySelector("#connect-source-cancel-btn")?.addEventListener(
 // REACTIVE LISTS
 ////////////////////////////////////////////
 
-// Recover filenames for tracks cached in previous sessions: the cached
-// `File` blob retains its `.name` across IDB round-trips, so we read it back
-// once on load and seed the in-memory map before the first render.
-await (async () => {
-  // Restore the persisted CID → filename map so remote tracks (uploaded in a
-  // previous session) can still show their "Artist - Title" label.
-  const persisted = await IDB.get(CID_NAMES_KEY);
-  if (persisted) {
-    for (const [cid, name] of Object.entries(persisted)) {
-      cidNames.set(cid, name);
-    }
-  }
-
-  // Recover filenames for tracks still in the ephemeral cache: the cached
-  // `File` blob retains its `.name` across IDB round-trips, so we read it back
-  // once on load and seed the in-memory maps before the first render.
-  const tracks = await Output.data(outputOrchestrator.tracks);
-  const ephemeralUris = tracks
-    .filter((t) => t.uri.startsWith("ephemeral+cache://"))
-    .map((t) => t.uri);
-
-  await Promise.all(
-    ephemeralUris.map(async (uri) => {
-      if (ephemeralNames.has(uri)) return;
-      const blob = await IDB.get(CACHE_KEY_PREFIX + uri);
-      if (blob?.name) {
-        ephemeralNames.set(uri, blob.name);
-        const cid = cidFromUri(uri);
-        if (cid) cidNames.set(cid, blob.name);
-      }
-    }),
-  );
-
-  namesVersion.value++;
-})();
-
-// Load persisted sync scheme. Drop schemes this build no longer provides
-// (e.g. the old `wnfs+firkin` scheme).
-{
-  const scheme = await IDB.get(SYNC_SCHEME_KEY);
-  if (scheme && scheme in SCHEME_LABELS) {
-    syncScheme.value = scheme;
-  } else if (scheme) {
-    await IDB.del(SYNC_SCHEME_KEY);
-  }
-}
+// Restore persisted File Manager state (sync scheme, CID → filename map and
+// cached ephemeral filenames) before rendering the lists.
+await fileManager.restore();
 
 effect(() => {
-  // Re-fire when ephemeralNames/cidNames are updated (plain Maps, not signals).
-  namesVersion.get();
+  // Re-fire when ephemeralNames/cidNames are updated.
+  fileManager.namesVersion();
   // Also re-fire when a deletion starts/ends, so removed rows disappear at once.
-  const pending = pendingRemovals.get();
+  const pending = fileManager.pendingRemovals();
   const tracksCol = outputOrchestrator.tracks.collection();
   const tracks = tracksCol.state === "loaded" ? tracksCol.data : [];
 
@@ -1191,7 +1104,7 @@ effect(() => {
   // When no upload method is selected, no remote tracks are shown. Prefer the
   // synced tags (artist/title) so every device shows the same track name;
   // fall back to the local CID → filename map, then the URI name.
-  const scheme = syncScheme.get();
+  const scheme = fileManager.syncScheme();
   const remoteEntries = scheme
     ? tracks
       .filter(
@@ -1237,7 +1150,7 @@ effect(() => {
   if (!uploadBtn || !uploadIcon || !uploadLabel || !uploadMenu) return;
   if (!stopSyncBtn || !stopSyncLabel) return;
 
-  const state = uploadState.get();
+  const state = fileManager.uploadState();
   const isBusy = state !== "idle";
   if (uploadIndicator) {
     uploadIndicator.hidden = !isBusy;
@@ -1248,7 +1161,7 @@ effect(() => {
       : "";
   }
 
-  const syncing = syncScheme.get();
+  const syncing = fileManager.syncScheme();
 
   if (syncing) {
     // Sync mode: hide upload button, show stop syncing button.
@@ -1332,8 +1245,8 @@ processBtn?.addEventListener("click", async () => {
   // The orchestrator skips tracks that already have tags & stats (and
   // placeholders), so this is incremental. When not syncing, only local
   // files are processed: the file manager manages no cloud source then.
-  const scheme = syncScheme.value;
-  const sourceUri = scheme ? enabledSourceUri(scheme) : null;
+  const scheme = fileManager.syncScheme();
+  const sourceUri = scheme ? fileManager.enabledSourceUri(scheme) : null;
   await processOrchestrator.process([
     `${SCHEME_EPHEMERAL_CACHE}://`,
     ...(sourceUri ? [sourcePrefix(sourceUri)] : []),
@@ -1343,513 +1256,6 @@ processBtn?.addEventListener("click", async () => {
 ////////////////////////////////////////////
 // ACTIONS
 ////////////////////////////////////////////
-
-/**
- * Builds an "Artist - Title" label from a track's tags, if either is present.
- *
- * @param {Track} track
- * @returns {string | undefined}
- */
-function metadataLabel(track) {
-  const rawTitle = track.tags?.title;
-  // Ignore the synthetic blob URL that the metadata fallback uses when a file
-  // has no readable tags, so the filename fallback can still be used.
-  const title = rawTitle && !rawTitle.startsWith("blob:")
-    ? rawTitle
-    : undefined;
-  const artist = track.tags?.artist ??
-    (track.tags?.artists?.length ? track.tags.artists.join(", ") : undefined);
-
-  return title || artist
-    ? [artist, title].filter(Boolean).join(" - ")
-    : undefined;
-}
-
-/**
- * Extracts a human-readable label from a track URI (the last path segment,
- * URL-decoded).
- *
- * @param {string} uri
- * @returns {string}
- */
-function trackLabel(uri) {
-  const query = uri.indexOf("?");
-  if (query >= 0) {
-    const name = new URLSearchParams(uri.slice(query)).get("name");
-    if (name) return name;
-  }
-
-  const withoutQuery = uri.split("?")[0];
-  const parts = withoutQuery.split("/");
-  const last = parts[parts.length - 1];
-  return last ? safeDecodeURIComponent(last) : uri;
-}
-
-/**
- * Extracts the file extension (without the dot) from a filename, or "" if it
- * has none. Used to build the cloud filename as `<CID>.<ext>`.
- *
- * @param {string} name
- * @returns {string}
- */
-function extOf(name) {
-  const slash = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
-  const base = slash >= 0 ? name.slice(slash + 1) : name;
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(dot + 1) : "";
-}
-
-/**
- * Returns the filename without its extension — the "Artist - Title" part of
- * "Artist - Title.mp3".
- *
- * @param {string} name
- * @returns {string}
- */
-function stemOf(name) {
-  const slash = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
-  const base = slash >= 0 ? name.slice(slash + 1) : name;
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(0, dot) : base;
-}
-
-/**
- * Extracts the content CID from a track URI. For ephemeral tracks the URI is
- * `ephemeral+cache://<cid>`; for remote tracks the last path segment is the
- * uploaded file `<cid>.<ext>`.
- *
- * @param {string} uri
- * @returns {string}
- */
-function cidFromUri(uri) {
-  const atprotoFile = parseAtprotoFileURI(uri);
-  if (atprotoFile) return atprotoFile.rkey;
-
-  // Firkin account files and generic blobs are CID-addressed directly.
-  const blob = parseBlobURI(uri);
-  if (blob) return blob.cid;
-
-  const schemeSep = uri.indexOf("://");
-  if (schemeSep < 0) return "";
-  const rest = uri.slice(schemeSep + 3).split("?")[0];
-  const slash = rest.lastIndexOf("/");
-  const file = slash >= 0 ? rest.slice(slash + 1) : rest;
-  const dot = file.lastIndexOf(".");
-  return dot > 0 ? file.slice(0, dot) : file;
-}
-
-/**
- * Finds the first enabled (non-disabled) source URI for the given scheme.
- *
- * @param {string} scheme
- * @returns {string | null}
- */
-function enabledSourceUri(scheme) {
-  const sourcesRecord = sourcesOrchestrator.sources();
-  const sources = (sourcesRecord[scheme] ?? []).filter(
-    (s) => s.canSync !== false && !sourcesOrchestrator.isDisabled(s.uri),
-  );
-  return sources.length > 0 ? sources[0].uri : null;
-}
-
-/**
- * Strips a source URI's query string, leaving the prefix shared by the source
- * and all of its tracks. Used when a URI prefix is needed (e.g. the process
- * orchestrator matches tracks by prefix).
- *
- * @param {string} uri
- * @returns {string}
- */
-function sourcePrefix(uri) {
-  const query = uri.indexOf("?");
-  return query === -1 ? uri : uri.slice(0, query);
-}
-
-/**
- * @param {string} uri
- * @returns {string}
- */
-function uriScheme(uri) {
-  const colon = uri.indexOf(":");
-  return colon > 0 ? uri.slice(0, colon) : "";
-}
-
-/**
- * A source's identity: its scheme + authority + query string. Track URIs put
- * their path before the query, so this is what stays equal between a source
- * and its tracks. It also keeps sources apart that differ only in the query
- * (e.g. two S3 buckets on the same host, or two Dropbox directories in the
- * same account) — unlike a plain URI prefix.
- *
- * @param {string} uri
- * @returns {string}
- */
-function sourceIdentity(uri) {
-  const atprotoFile = parseAtprotoFileURI(uri);
-  if (atprotoFile) return atprotoFile.space;
-
-  const atprotoSource = parseAtprotoSourceURI(uri);
-  if (atprotoSource) return atprotoSource.space;
-
-  const schemeEnd = uri.indexOf("://");
-  if (schemeEnd < 0) return uri;
-
-  const authorityStart = schemeEnd + 3;
-  const slash = uri.indexOf("/", authorityStart);
-  const query = uri.indexOf("?", authorityStart);
-
-  const authorityEnd = Math.min(
-    ...[slash, query, uri.length].filter((index) => index >= 0),
-  );
-
-  return `${uri.slice(0, authorityEnd)}?${
-    query >= 0 ? uri.slice(query + 1) : ""
-  }`;
-}
-
-/**
- * Re-lists a single source and merges the result with the untouched tracks
- * from every other source.
- *
- * `inputConfigurator.list` re-lists every source found in the tracks it is
- * given (regardless of whether those sources are disabled), so passing the
- * whole library refreshes everything. Scoping the input to the source's own
- * tracks keeps the refresh limited to the source that was just written to.
- *
- * @param {string} sourceUri
- * @param {Track[]} tracks
- * @returns {Promise<Track[]>}
- */
-async function listSource(sourceUri, tracks) {
-  const identity = sourceIdentity(sourceUri);
-  const scoped = tracks.filter((t) => sourceIdentity(t.uri) === identity);
-  const others = tracks.filter((t) => sourceIdentity(t.uri) !== identity);
-
-  if (scoped.length === 0) return tracks;
-
-  const listed = await inputConfigurator.list(scoped);
-  return [...others, ...listed];
-}
-
-/**
- * Re-lists one source and replaces its tracks in the library. Works even when
- * the library currently has no track for the source (e.g. after reconnecting):
- * a placeholder seeds the listing so the input knows which source to enumerate.
- *
- * @param {string} sourceUri
- * @returns {Promise<void>}
- */
-async function refreshSource(sourceUri) {
-  const identity = sourceIdentity(sourceUri);
-  const tracks = await Output.data(outputOrchestrator.tracks);
-  const hasSource = tracks.some((track) =>
-    sourceIdentity(track.uri) === identity
-  );
-
-  const now = new Date().toISOString();
-  const seed = hasSource ? tracks : [
-    ...tracks,
-    /** @type {Track} */ ({
-      $type: "sh.diffuse.output.track",
-      id: TID.now(),
-      createdAt: now,
-      updatedAt: now,
-      kind: "placeholder",
-      uri: sourceUri,
-    }),
-  ];
-
-  await outputOrchestrator.tracks.save(await listSource(sourceUri, seed));
-}
-
-/**
- * Hides a track's row immediately while its deletion is in flight.
- *
- * @param {string} uri
- */
-function markPendingRemoval(uri) {
-  const next = new Set(pendingRemovals.value);
-  next.add(uri);
-  pendingRemovals.value = next;
-}
-
-/**
- * Stops hiding a track's row (its deletion failed, or the track data already
- * reflects the removal).
- *
- * @param {string} uri
- */
-function clearPendingRemoval(uri) {
-  if (!pendingRemovals.value.has(uri)) return;
-  const next = new Set(pendingRemovals.value);
-  next.delete(uri);
-  pendingRemovals.value = next;
-}
-
-/**
- * @param {string} uri
- * @param {string} name
- */
-async function removeLocalEntry(uri, name) {
-  if (!confirm(`Are you sure you want to remove "${name}"?`)) return;
-  setError(null);
-  // Remove the row right away instead of waiting for the cache/detach round-trip.
-  markPendingRemoval(uri);
-
-  try {
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    const detachedTracks = await inputConfigurator.detach({
-      fileUriOrScheme: uri,
-      tracks,
-    });
-
-    if (detachedTracks) {
-      await outputOrchestrator.tracks.save(detachedTracks);
-      ephemeralNames.delete(uri);
-      const cid = cidFromUri(uri);
-      if (cid && cidNames.delete(cid)) {
-        await IDB.set(CID_NAMES_KEY, Object.fromEntries(cidNames));
-      }
-      namesVersion.value++;
-    }
-
-    clearPendingRemoval(uri);
-  } catch (err) {
-    clearPendingRemoval(uri);
-    setError(err instanceof Error ? err.message : "Failed to remove entry");
-  }
-}
-
-/**
- * Deletes a remote track: first deletes the file from the cloud, then
- * detaches the track from the output.
- *
- * If the access token has expired, the delete is stored as pending and the
- * OAuth reconnection flow is triggered automatically. After reconnection,
- * `resumeUpload` picks up the pending delete and retries it.
- *
- * @param {string} uri
- * @param {string} name
- */
-async function removeRemoteEntry(uri, name) {
-  if (!confirm(`Are you sure you want to remove "${name}"?`)) return;
-  setError(null);
-  // Remove the row right away. Cloud deletes can take a while, and a stale row
-  // after confirming the delete reads as if the action did nothing.
-  markPendingRemoval(uri);
-
-  // Whether the file is gone from the cloud. Once it is, the row must stay
-  // hidden even if a follow-up re-listing fails.
-  let cloudDeleted = false;
-
-  try {
-    // Delete the file from the cloud first.
-    await uploadConfigurator.delete(uri);
-    cloudDeleted = true;
-
-    // Drop the stored label for this CID; the file is gone.
-    const cid = cidFromUri(uri);
-    if (cid && cidNames.delete(cid)) {
-      await IDB.set(CID_NAMES_KEY, Object.fromEntries(cidNames));
-    }
-
-    // Then remove just this track from the output (not the entire source —
-    // `inputConfigurator.detach` would remove all tracks for the account).
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    const filteredTracks = tracks.filter((t) => t.uri !== uri);
-    await outputOrchestrator.tracks.save(filteredTracks);
-
-    // Re-list from the cloud and save the result. This ensures the output
-    // is consistent with the cloud state. Without this, the process-tracks
-    // orchestrator's `mergeById` (which uses stale `cachedTracks` from the
-    // start of its run) can bring back the deleted track on the next
-    // `process()` call.
-    //
-    // Pass the *unfiltered* tracks (not `filteredTracks`): input components
-    // derive their accounts from the cached tracks and only emit a
-    // placeholder for a source that still has one. Filtering out the last
-    // track of a source would erase it from the listings entirely, so the
-    // source would disappear from `sourcesOrchestrator.sources()` and
-    // subsequent uploads would have no destination. The deleted track itself
-    // won't come back because the cloud listing no longer contains it.
-    //
-    // Scope the listing to the deleted track's source: deleting one track must
-    // not make unrelated sources hit the network.
-    const listed = await listSource(uri, tracks);
-    await outputOrchestrator.tracks.save(listed);
-
-    clearPendingRemoval(uri);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to remove entry";
-    if (msg.includes("expired")) {
-      // Token expired — store the file path so the delete can be retried
-      // after reconnection, then trigger OAuth. The row stays hidden: the
-      // delete has been accepted and will be retried.
-      try {
-        const path = new URL(uri).pathname;
-        await IDB.set(PENDING_DELETE_KEY, path);
-      } catch {
-        // If path extraction fails, the user can retry manually after
-        // reconnection.
-      }
-      reconnectSync();
-      return;
-    }
-    // Restore the row only when the cloud still has the file.
-    if (!cloudDeleted) clearPendingRemoval(uri);
-    setError(msg);
-  }
-}
-
-/**
- * Uploads all ephemeral cache tracks to the selected source's cloud storage,
- * then removes them from the ephemeral cache (they're now in the cloud and
- * will be picked up by the matching input component's `list()` on the next
- * processing run).
- *
- * @param {string} sourceUri - The account/source URI to upload to.
- * @returns {Promise<boolean>} Whether there was anything to upload.
- */
-async function uploadTracks(sourceUri) {
-  setError(null);
-  uploadState.value = "uploading";
-
-  try {
-    let tracks = await Output.data(outputOrchestrator.tracks);
-    let ephemeralTracks = tracks.filter((t) =>
-      t.uri.startsWith("ephemeral+cache://")
-    );
-
-    if (ephemeralTracks.length === 0) return false;
-
-    tracks = await prepareLocalTracks();
-    ephemeralTracks = tracks.filter((t) =>
-      t.uri.startsWith("ephemeral+cache://")
-    );
-    if (ephemeralTracks.length === 0) return false;
-
-    // Reconstruct Files from the IDB-cached blobs. The uploaded file is
-    // named after its content ID with the original extension preserved
-    // (e.g. "bafy…foo.mp3"), so duplicate uploads don't clobber each other
-    // and the filename is stable across re-uploads. The cached blob is
-    // itself a `File` and retains its `.name` across IDB round-trips, so it's
-    // a reliable fallback when `ephemeralNames` hasn't been seeded yet (e.g.
-    // right after an OAuth redirect).
-    const files = await Promise.all(
-      ephemeralTracks.map(async (track) => {
-        const blob = await IDB.get(CACHE_KEY_PREFIX + track.uri);
-        const original = ephemeralNames.get(track.uri) ?? blob?.name ?? "audio";
-        const cid = cidFromUri(track.uri);
-        const ext = extOf(original);
-        const name = ext ? `${cid}.${ext}` : cid;
-        return new File([blob], name, { type: blob?.type ?? "audio/*" });
-      }),
-    );
-
-    // Upload each file to the selected source's account, remembering the
-    // returned remote URI so local metadata follows the file after listing.
-    const uploads = await Promise.all(
-      files.map(async (file, index) => ({
-        uri: await uploadConfigurator.upload({ file, uri: sourceUri }),
-        track: /** @type {Track} */ (ephemeralTracks[index]),
-      })),
-    );
-
-    // Remove the ephemeral cache tracks (they're now in the cloud).
-    const detachedTracks = await inputConfigurator.detach({
-      fileUriOrScheme: SCHEME_EPHEMERAL_CACHE,
-      tracks,
-    });
-    await outputOrchestrator.tracks.save(detachedTracks);
-
-    // Clean up the filename map for the now-removed ephemeral tracks.
-    for (const track of ephemeralTracks) {
-      ephemeralNames.delete(track.uri);
-    }
-    namesVersion.value++;
-
-    // List the source we just uploaded to so the new files appear. Scoped to
-    // this source: re-listing the whole library would touch every source
-    // (including disabled ones). We call `list` directly (instead of relying
-    // on the process-tracks orchestrator) for reliability — the orchestrator
-    // may not be fully initialised yet when this runs.
-    const listed = await listSource(sourceUri, detachedTracks);
-    await outputOrchestrator.tracks.save(withUploadedMetadata(listed, uploads));
-
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to upload tracks";
-    if (msg.includes("expired")) {
-      // Token expired — trigger reconnection. Ephemeral tracks are preserved
-      // in IDB and will be uploaded automatically after reconnection.
-      reconnectSync();
-      return true;
-    }
-    setError(msg);
-    return true;
-  } finally {
-    uploadState.value = "idle";
-  }
-}
-
-/**
- * Uploads all ephemeral cache tracks to the sync source, then drains: if new
- * ephemeral tracks appeared during the upload (e.g. from concurrent drops),
- * uploads them too.
- */
-async function syncUpload() {
-  if (uploadState.get() === "uploading") return;
-  if (!syncScheme.value) return;
-
-  const sourceUri = enabledSourceUri(syncScheme.value);
-  if (!sourceUri) return;
-
-  await uploadTracks(sourceUri);
-
-  // Drain: check if there are new ephemeral tracks (e.g. from concurrent
-  // drops) and upload them too.
-  if (syncScheme.value) {
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    const hasEphemeral = tracks.some((t) =>
-      t.uri.startsWith("ephemeral+cache://")
-    );
-    if (hasEphemeral) {
-      await syncUpload();
-    }
-  }
-}
-
-/**
- * Enters sync mode for the given scheme: arms auto-uploading of new local
- * tracks and persists the scheme so it survives reloads.
- *
- * Only called once the syncing destination is chosen (and consulted) —
- * entering sync mode earlier would flash the "Stop syncing" button in the
- * UI.
- *
- * @param {string} scheme
- */
-async function enterSyncMode(scheme) {
-  syncScheme.value = scheme;
-  await IDB.set(SYNC_SCHEME_KEY, scheme);
-}
-
-/**
- * Arms syncing for the given source and uploads all pending local tracks to
- * it. The destination must already be consulted (or have just been created).
- *
- * When there is nothing new to upload (e.g. disconnecting and reconnecting),
- * the source is listed anyway so all of its existing files show up.
- *
- * @param {string} scheme
- * @param {string} sourceUri
- */
-async function beginSync(scheme, sourceUri) {
-  await enterSyncMode(scheme);
-
-  const uploaded = await uploadTracks(sourceUri);
-  if (!uploaded) await refreshSource(sourceUri);
-}
 
 /**
  * Starts the sync flow for the selected upload component. For uploaders
@@ -1891,7 +1297,12 @@ async function startUpload(scheme, uploadElement) {
     const result = await uploadConfigurator.consult(enabledSources[0].uri);
     if (result.supported && result.consult !== "no") {
       // Token is valid (or inconclusive — be optimistic): upload directly.
-      await beginSync(scheme, enabledSources[0].uri);
+      await fileManager.beginSync(scheme, enabledSources[0].uri).catch(
+        (err) =>
+          setError(
+            err instanceof Error ? err.message : "Failed to upload tracks",
+          ),
+      );
       return;
     }
   }
@@ -1901,7 +1312,12 @@ async function startUpload(scheme, uploadElement) {
     if (result.supported && result.consult !== "no") {
       // Token is valid — re-enable the source, then upload.
       await sourcesOrchestrator.toggle(disabledSources[0].uri);
-      await beginSync(scheme, disabledSources[0].uri);
+      await fileManager.beginSync(scheme, disabledSources[0].uri).catch(
+        (err) =>
+          setError(
+            err instanceof Error ? err.message : "Failed to upload tracks",
+          ),
+      );
       return;
     }
   }
@@ -1928,7 +1344,7 @@ async function startUpload(scheme, uploadElement) {
 
   // Enter sync mode before the redirect so it survives the page reload
   // (resumeUpload sets it again as well).
-  await enterSyncMode(scheme);
+  await fileManager.enterSyncMode(scheme);
 
   const url = new URL(location.href);
   url.searchParams.set("uploading", scheme);
@@ -1936,377 +1352,6 @@ async function startUpload(scheme, uploadElement) {
 
   uploadElement.authorize();
   // Page will redirect to the OAuth provider.
-}
-
-/**
- * Resumes the sync flow after returning from the OAuth redirect. The refresh
- * token is in the URL hash; we use it to build a placeholder track (via the
- * upload component's `createSource`), upload files to that account, then save
- * the placeholder track so the matching input component lists the files.
- *
- * @param {string} scheme
- * @param {string} refreshToken
- */
-async function resumeUpload(scheme, refreshToken) {
-  setError(null);
-  uploadState.value = "uploading";
-
-  // Enter sync mode (persisted before the redirect, but set again for safety).
-  syncScheme.value = scheme;
-  await IDB.set(SYNC_SCHEME_KEY, scheme);
-
-  try {
-    /** @type {UploadElement | undefined} */
-    const uploadElement = uploadConfigurator.uploaders()[scheme];
-    if (!uploadElement) {
-      setError(`Unsupported upload scheme: ${scheme}`);
-      return;
-    }
-
-    let tracks = await Output.data(outputOrchestrator.tracks);
-    let ephemeralTracks = tracks.filter((t) =>
-      t.uri.startsWith("ephemeral+cache://")
-    );
-
-    tracks = await prepareLocalTracks();
-    ephemeralTracks = tracks.filter((t) =>
-      t.uri.startsWith("ephemeral+cache://")
-    );
-
-    // Build the placeholder track — its URI is the account URI we upload to.
-    // Routed through the configurator so it reaches the correct upload
-    // component by scheme.
-    const placeholderTrack = await uploadConfigurator.createSource({
-      scheme,
-      refreshToken,
-      directoryPath: UPLOAD_DIRECTORY,
-    });
-    const uri = placeholderTrack.uri;
-
-    /** @type {Array<{ uri: string; track: Track }>} */
-    let uploads = [];
-
-    // Upload ephemeral tracks if any.
-    if (ephemeralTracks.length > 0) {
-      // Reconstruct Files from the IDB-cached blobs. The uploaded file is
-      // named after its content ID with the original extension preserved
-      // (e.g. "bafy…foo.mp3"), so duplicate uploads don't clobber each other
-      // and the filename is stable across re-uploads. The cached blob is
-      // itself a `File` and retains its `.name` across IDB round-trips, so it's
-      // a reliable fallback when `ephemeralNames` hasn't been seeded yet (e.g.
-      // right after an OAuth redirect).
-      const files = await Promise.all(
-        ephemeralTracks.map(async (track) => {
-          const blob = await IDB.get(CACHE_KEY_PREFIX + track.uri);
-          const original = ephemeralNames.get(track.uri) ?? blob?.name ??
-            "audio";
-          const cid = cidFromUri(track.uri);
-          const ext = extOf(original);
-          const name = ext ? `${cid}.${ext}` : cid;
-          return new File([blob], name, { type: blob?.type ?? "audio/*" });
-        }),
-      );
-
-      // Upload each file to the account, remembering the returned remote URI
-      // so local metadata follows the file after listing.
-      uploads = await Promise.all(
-        files.map(async (file, index) => ({
-          uri: await uploadConfigurator.upload({ file, uri }),
-          track: /** @type {Track} */ (ephemeralTracks[index]),
-        })),
-      );
-    }
-
-    // Replace ALL existing tracks for this scheme (old placeholder + remote
-    // tracks with an expired token) with the new placeholder. A new token
-    // creates a different account ID, so old tracks won't be matched by a
-    // fresh listing — they must be explicitly removed.
-    const tracksWithoutOldScheme = tracks.filter(
-      (t) => uriScheme(t.uri) !== scheme,
-    );
-    const tracksWithPlaceholder = [...tracksWithoutOldScheme, placeholderTrack];
-    await outputOrchestrator.tracks.save(tracksWithPlaceholder);
-
-    // Remove the ephemeral cache tracks if any were uploaded.
-    let detachedTracks = tracksWithPlaceholder;
-    if (ephemeralTracks.length > 0) {
-      detachedTracks = await inputConfigurator.detach({
-        fileUriOrScheme: SCHEME_EPHEMERAL_CACHE,
-        tracks: tracksWithPlaceholder,
-      });
-      await outputOrchestrator.tracks.save(detachedTracks);
-
-      // Clean up the filename map for the now-removed ephemeral tracks.
-      for (const track of ephemeralTracks) {
-        ephemeralNames.delete(track.uri);
-      }
-      namesVersion.value++;
-    }
-
-    // List the source we just uploaded to so the new files appear. Scoped to
-    // this source: re-listing the whole library would touch every source
-    // (including disabled ones). We call `list` directly (instead of relying
-    // on the process-tracks orchestrator) for reliability — the orchestrator
-    // may not be fully initialised yet when this runs.
-    const listed = await listSource(uri, detachedTracks);
-    await outputOrchestrator.tracks.save(withUploadedMetadata(listed, uploads));
-
-    // Retry a pending delete if one was stored (e.g. the user tried to delete
-    // a track but the token had expired — after reconnection the track is
-    // re-listed with a fresh token, so we retry the delete now).
-    const pendingPath = await IDB.get(PENDING_DELETE_KEY);
-    if (pendingPath) {
-      await IDB.del(PENDING_DELETE_KEY);
-      const target = listed.find((t) => {
-        try {
-          return new URL(t.uri).pathname === pendingPath;
-        } catch {
-          return false;
-        }
-      });
-      if (target) {
-        await uploadConfigurator.delete(target.uri);
-        // Re-list from the cloud so deleting the last track of a source
-        // leaves a placeholder behind (keeping the source available for
-        // future uploads) instead of dropping the source entirely. Pass the
-        // pre-delete tracks so their accounts are still known to the input
-        // component, and scope the re-list to the affected source only.
-        const afterDelete = await listSource(uri, listed);
-        await outputOrchestrator.tracks.save(afterDelete);
-      }
-    }
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Failed to upload tracks");
-  } finally {
-    uploadState.value = "idle";
-  }
-}
-
-/**
- * Stops syncing: clears the sync state so new local tracks are no longer
- * auto-uploaded. Does NOT disable the input source or remove the remote
- * tracks — they stay in the output and remain visible (and deletable) in
- * the remote tracks list.
- */
-async function stopSyncing() {
-  setError(null);
-
-  const scheme = syncScheme.value;
-  if (!scheme) return;
-
-  // Clear sync state. The input source stays enabled so remote tracks remain
-  // visible and deletable.
-  syncScheme.value = null;
-  await IDB.del(SYNC_SCHEME_KEY);
-}
-
-/**
- * Triggers the OAuth flow to get a fresh access token for the current sync
- * scheme. Called automatically when an expired token is detected during a
- * delete or upload operation. Bypasses the `consult()` cache (which may
- * still report "yes" right after expiry) and goes straight to re-authorisation.
- */
-function reconnectSync() {
-  const scheme = syncScheme.value;
-  if (!scheme) return;
-
-  const uploadElement = uploadConfigurator.uploaders()[scheme];
-  if (!uploadElement?.authorize) {
-    setError(
-      `Upload component "${
-        SCHEME_LABELS[scheme] ?? scheme
-      }" does not support reconnection.`,
-    );
-    return;
-  }
-
-  setError("Token expired. Reconnecting…");
-
-  const url = new URL(location.href);
-  url.searchParams.set("uploading", scheme);
-  history.replaceState({}, "", url);
-
-  uploadElement.authorize();
-}
-
-/**
- * Copy tags/stats from local ephemeral tracks onto the remote tracks that
- * replaced them after upload. Uploaded files return the remote URI, and
- * listings normally produce the same URI; match by CID as a fallback for
- * inputs that normalize paths.
- *
- * @param {Track[]} tracks
- * @param {ReadonlyArray<{ uri: string; track: Track }>} uploads
- * @returns {Track[]}
- */
-function withUploadedMetadata(tracks, uploads) {
-  if (uploads.length === 0) return tracks;
-
-  /** @type {Map<string, Track>} */
-  const byUri = new Map();
-  /** @type {Map<string, Track>} */
-  const byCid = new Map();
-
-  for (const { uri, track } of uploads) {
-    if (!track.tags && !track.stats) continue;
-    byUri.set(uri, track);
-    const cid = cidFromUri(uri);
-    if (cid) byCid.set(cid, track);
-  }
-
-  if (byUri.size === 0) return tracks;
-
-  return tracks.map((track) => {
-    const local = byUri.get(track.uri) ??
-      byCid.get(cidFromUri(track.uri));
-    if (!local) return track;
-
-    return {
-      ...track,
-      ...(local.stats ? { stats: local.stats } : {}),
-      ...(local.tags ? { tags: local.tags } : {}),
-    };
-  });
-}
-
-/**
- * Get the foundation's audio-file metadata element, attaching it to the
- * metadata configurator if the metadata-bundle prelude hasn't done so yet.
- *
- * @returns {Promise<InstanceType<typeof AudioFileMetadata>>}
- */
-async function audioFileMetadata() {
-  const [metadata, input] = await Promise.all([
-    foundation.configurator.metadata(),
-    foundation.configurator.input(),
-  ]);
-  await customElements.whenDefined(AUDIO_FILE_NAME);
-
-  const existing = metadata.querySelector(AUDIO_FILE_NAME);
-  if (existing) {
-    return /** @type {InstanceType<typeof AudioFileMetadata>} */ (
-      /** @type {unknown} */ (existing)
-    );
-  }
-
-  const element = new AudioFileMetadata();
-  element.setAttribute("input-selector", input.selector);
-  metadata.append(element);
-  return element;
-}
-
-/**
- * @param {Track} track
- * @param {InstanceType<typeof AudioFileMetadata>} metadata
- * @returns {Promise<Track>}
- */
-async function withAudioFileMetadata(track, metadata) {
-  try {
-    return await metadata.patch(track);
-  } catch (err) {
-    console.warn("file-manager metadata error", err);
-    return track;
-  }
-}
-
-/**
- * Ensure ephemeral local tracks have metadata (using the foundation's
- * audio-file metadata element) and let the process-tracks orchestrator settle
- * for those tracks before they are uploaded to remote storage. Scoped to the
- * ephemeral cache so unrelated sources are not re-listed.
- *
- * @returns {Promise<Track[]>}
- */
-async function prepareLocalTracks() {
-  const tracks = await Output.data(outputOrchestrator.tracks);
-  const missing = tracks.filter((track) =>
-    track.uri.startsWith("ephemeral+cache://") &&
-    (!track.tags || !track.stats)
-  );
-
-  if (missing.length === 0) return tracks;
-
-  const metadata = await audioFileMetadata();
-  const patched = await Promise.all(
-    missing.map((track) => withAudioFileMetadata(track, metadata)),
-  );
-  const patchedById = new Map(patched.map((track) => [track.id, track]));
-
-  await outputOrchestrator.tracks.save(
-    tracks.map((track) => patchedById.get(track.id) ?? track),
-  );
-
-  await processOrchestrator.process([`${SCHEME_EPHEMERAL_CACHE}://`]);
-
-  return await Output.data(outputOrchestrator.tracks);
-}
-
-/**
- * @param {File[]} files
- */
-async function cacheFiles(files) {
-  setError(null);
-  uploadState.value = "caching";
-  try {
-    const uris = await Promise.all(
-      files.map((file) => inputConfigurator.cacheBlob(file)),
-    );
-    files.forEach((file, i) => {
-      const uri = uris[i];
-      ephemeralNames.set(uri, file.name);
-      const cid = cidFromUri(uri);
-      if (cid) cidNames.set(cid, file.name);
-    });
-    // Persist the CID → filename map so labels survive upload and reloads.
-    await IDB.set(CID_NAMES_KEY, Object.fromEntries(cidNames));
-    namesVersion.value++;
-    const now = new Date().toISOString();
-    const existingTracks = await Output.data(outputOrchestrator.tracks);
-    const existingUris = new Set(existingTracks.map((t) => t.uri));
-    const newUris = uris.filter((uri) => !existingUris.has(uri));
-
-    const metadata = await audioFileMetadata();
-
-    /** @type {Track[]} */
-    const newTracks = await Promise.all(
-      newUris.map(async (uri) => {
-        /** @type {Track} */
-        const track = {
-          $type: "sh.diffuse.output.track",
-          id: TID.now(),
-          createdAt: now,
-          updatedAt: now,
-          ephemeral: true,
-          uri,
-        };
-        return await withAudioFileMetadata(track, metadata);
-      }),
-    );
-
-    await outputOrchestrator.tracks.save([
-      ...existingTracks,
-      ...newTracks,
-    ]);
-
-    if (newTracks.length > 0) {
-      // Trigger the automatic process-tracks pass for the local cache now that
-      // the track metadata is ready, and wait for it to finish before remote
-      // uploading. Scope it to the ephemeral cache: an unscoped process would
-      // re-list every other enabled source too.
-      await processOrchestrator.process([`${SCHEME_EPHEMERAL_CACHE}://`]);
-    }
-
-    // If in sync mode, auto-upload the newly cached tracks.
-    if (syncScheme.value) {
-      await syncUpload();
-    }
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Failed to cache files");
-  } finally {
-    // Only reset if we're still in "caching" state — if syncUpload ran, it
-    // manages its own upload state ("uploading" → "idle").
-    if (uploadState.value === "caching") uploadState.value = "idle";
-  }
 }
 
 /**
@@ -2388,22 +1433,57 @@ async function readDirectoryEntry(dir) {
 }
 
 ////////////////////////////////////////////
+// FILE OPERATIONS
+////////////////////////////////////////////
+
+/**
+ * @param {File[]} files
+ */
+async function cacheFiles(files) {
+  setError(null);
+  try {
+    await fileManager.cacheFiles(files);
+  } catch (err) {
+    setError(err instanceof Error ? err.message : "Failed to cache files");
+  }
+}
+
+/**
+ * @param {string} uri
+ * @param {string} name
+ */
+async function removeLocalEntry(uri, name) {
+  if (!confirm(`Are you sure you want to remove "${name}"?`)) return;
+  setError(null);
+  try {
+    await fileManager.removeLocalEntry(uri);
+  } catch (err) {
+    setError(err instanceof Error ? err.message : "Failed to remove entry");
+  }
+}
+
+/**
+ * @param {string} uri
+ * @param {string} name
+ */
+async function removeRemoteEntry(uri, name) {
+  if (!confirm(`Are you sure you want to remove "${name}"?`)) return;
+  setError(null);
+  try {
+    await fileManager.removeRemoteEntry(uri);
+  } catch (err) {
+    setError(err instanceof Error ? err.message : "Failed to remove entry");
+  }
+}
+
+////////////////////////////////////////////
 // AUTO-UPLOAD ON LOAD
 ////////////////////////////////////////////
 
 // If we're in sync mode on page load (persisted from a previous session) and
 // there are ephemeral tracks that haven't been uploaded yet, upload them now.
-// Skip if resumeUpload is already handling it (detected via the OAuth callback).
-{
-  if (syncScheme.value && uploadState.get() !== "uploading") {
-    const tracks = await Output.data(outputOrchestrator.tracks);
-    const hasEphemeral = tracks.some((t) =>
-      t.uri.startsWith("ephemeral+cache://")
-    );
-    if (hasEphemeral) {
-      syncUpload();
-    }
-  }
-}
+fileManager.resumePendingUploads().catch((err) => {
+  setError(err instanceof Error ? err.message : "Failed to upload tracks");
+});
 
 foundation.ready();

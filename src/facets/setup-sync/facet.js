@@ -1,4 +1,3 @@
-import * as IDB from "idb-keyval";
 import { html, nothing, render as litRender } from "lit-html";
 
 import * as Output from "~/common/output.js";
@@ -11,15 +10,10 @@ import {
   parseURI as parseDropboxURI,
 } from "~/components/input/dropbox/common.js";
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
+import { SCHEME as SCHEME_ATPROTO } from "~/common/atproto/files.js";
 import {
-  parseFileURI as parseAtprotoFileURI,
-  parseSourceURI as parseAtprotoSourceURI,
-  SCHEME as SCHEME_ATPROTO,
-} from "~/common/atproto/files.js";
-import {
-  CACHE_KEY_PREFIX,
-  SCHEME as SCHEME_EPHEMERAL_CACHE,
-} from "~/components/input/ephemeral-cache/constants.js";
+  UPLOAD_DIRECTORY,
+} from "~/components/orchestrator/file-manager/common.js";
 import { NAME as DROPBOX_OUTPUT_NAME } from "~/components/output/bytes/dropbox/element.js";
 import { NAME as ATPROTO_SPACES_NAME } from "~/components/output/raw/atproto-spaces/element.js";
 import { takeCallbackError } from "~/components/output/raw/atproto-spaces/oauth.js";
@@ -34,8 +28,6 @@ import { takeCallbackError } from "~/components/output/raw/atproto-spaces/oauth.
 foundation.setup({ title: "Setup sync" });
 
 const PENDING_KEY = "diffuse/facets/setup-sync/pending";
-const SYNC_SCHEME_KEY = "file-manager:sync-scheme";
-const UPLOAD_DIRECTORY = "/Diffuse";
 
 /** @typedef {{ service: "atmosphere" | "dropbox", stage?: "output" | "upload" }} PendingSetup */
 
@@ -43,17 +35,23 @@ const UPLOAD_DIRECTORY = "/Diffuse";
 // SETUP
 ////////////////////////////////////////////
 
-const [inputConfigurator, outputOrchestrator, uploadConfigurator] =
-  await Promise.all([
-    foundation.configurator.input(),
-    foundation.orchestrator.output(),
-    foundation.configurator.upload(),
-  ]);
+const [
+  inputConfigurator,
+  outputOrchestrator,
+  uploadConfigurator,
+  fileManager,
+] = await Promise.all([
+  foundation.configurator.input(),
+  foundation.orchestrator.output(),
+  foundation.configurator.upload(),
+  foundation.orchestrator.fileManager(),
+]);
 
 await Promise.all([
   customElements.whenDefined(inputConfigurator.localName),
   customElements.whenDefined(outputOrchestrator.localName),
   customElements.whenDefined(uploadConfigurator.localName),
+  customElements.whenDefined(fileManager.localName),
 ]);
 
 // Restore the persisted output selection before reading the current output's
@@ -298,77 +296,6 @@ async function startDropboxUploadAuth() {
 }
 
 /**
- * @param {string} uri
- * @returns {string}
- */
-function cidFromUri(uri) {
-  const schemeSep = uri.indexOf("://");
-  if (schemeSep < 0) return "";
-
-  const rest = uri.slice(schemeSep + 3).split("?")[0];
-  const slash = rest.lastIndexOf("/");
-  const file = slash >= 0 ? rest.slice(slash + 1) : rest;
-  const dot = file.lastIndexOf(".");
-  return dot > 0 ? file.slice(0, dot) : file;
-}
-
-/**
- * @param {string} name
- * @returns {string}
- */
-function extOf(name) {
-  const slash = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
-  const base = slash >= 0 ? name.slice(slash + 1) : name;
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(dot + 1) : "";
-}
-
-/**
- * @param {string} uri
- * @returns {string}
- */
-function sourceIdentity(uri) {
-  const atprotoFile = parseAtprotoFileURI(uri);
-  if (atprotoFile) return atprotoFile.space;
-
-  const atprotoSource = parseAtprotoSourceURI(uri);
-  if (atprotoSource) return atprotoSource.space;
-
-  const schemeEnd = uri.indexOf("://");
-  if (schemeEnd < 0) return uri;
-
-  const authorityStart = schemeEnd + 3;
-  const slash = uri.indexOf("/", authorityStart);
-  const query = uri.indexOf("?", authorityStart);
-
-  const authorityEnd = Math.min(
-    ...[slash, query, uri.length].filter((index) => index >= 0),
-  );
-
-  return `${uri.slice(0, authorityEnd)}?${
-    query >= 0 ? uri.slice(query + 1) : ""
-  }`;
-}
-
-/**
- * Re-list one file-sync source and keep the other sources untouched.
- *
- * @param {string} sourceUri
- * @param {Track[]} tracks
- * @returns {Promise<Track[]>}
- */
-async function listSource(sourceUri, tracks) {
-  const identity = sourceIdentity(sourceUri);
-  const scoped = tracks.filter((t) => sourceIdentity(t.uri) === identity);
-  const others = tracks.filter((t) => sourceIdentity(t.uri) !== identity);
-
-  if (scoped.length === 0) return tracks;
-
-  const listed = await inputConfigurator.list(scoped);
-  return [...others, ...listed];
-}
-
-/**
  * Finish the file-manager sync setup after authorization: create the source,
  * upload any local cached tracks, save the placeholder source and list its
  * remote files, and persist the sync scheme.
@@ -383,62 +310,12 @@ async function completeFileSyncUpload(
     waitForSchemeEntry(() => inputConfigurator.inputs(), scheme),
   ]);
 
-  await IDB.set(SYNC_SCHEME_KEY, scheme);
-
-  const tracks = await Output.data(outputOrchestrator.tracks);
-  const ephemeralTracks = tracks.filter((t) =>
-    t.uri.startsWith(`${SCHEME_EPHEMERAL_CACHE}://`)
-  );
-
-  const placeholderTrack = await uploadConfigurator.createSource({
+  await fileManager.connectSource({
     scheme,
     refreshToken,
     directoryPath,
+    replaceScheme: true,
   });
-  const uri = placeholderTrack.uri;
-
-  if (ephemeralTracks.length > 0) {
-    const files = await Promise.all(
-      ephemeralTracks.map(async (track) => {
-        const blob = /** @type {File | undefined} */ (
-          await IDB.get(CACHE_KEY_PREFIX + track.uri)
-        );
-        if (!blob) return null;
-
-        const original = blob.name ?? "audio";
-        const cid = cidFromUri(track.uri);
-        const ext = extOf(original);
-        const name = ext ? `${cid}.${ext}` : cid;
-        return new File([blob], name, { type: blob.type ?? "audio/*" });
-      }),
-    );
-
-    await Promise.all(
-      files
-        .filter((file) => file !== null)
-        .map((file) => uploadConfigurator.upload({ file, uri })),
-    );
-  }
-
-  // Replace old tracks for this scheme with the new placeholder source. A new
-  // token can refer to a different account, so stale tracks must not linger.
-  const withoutOld = tracks.filter((t) =>
-    t.uri.slice(0, t.uri.indexOf(":")) !== scheme
-  );
-  const withPlaceholder = [...withoutOld, placeholderTrack];
-  await outputOrchestrator.tracks.save(withPlaceholder);
-
-  let nextTracks = withPlaceholder;
-  if (ephemeralTracks.length > 0) {
-    nextTracks = await inputConfigurator.detach({
-      fileUriOrScheme: SCHEME_EPHEMERAL_CACHE,
-      tracks: withPlaceholder,
-    });
-    await outputOrchestrator.tracks.save(nextTracks);
-  }
-
-  const listed = await listSource(uri, nextTracks);
-  await outputOrchestrator.tracks.save(listed);
 
   clearPending();
   $notice.value = notice;
@@ -469,7 +346,7 @@ async function selectDropbox() {
     const sourceUri = await findDropboxSourceUri();
     if (sourceUri) {
       await selectOutput(option);
-      await IDB.set(SYNC_SCHEME_KEY, SCHEME_DROPBOX);
+      await fileManager.enterSyncMode(SCHEME_DROPBOX);
       $notice.value =
         "Dropbox is set up. Your userdata and audio files will sync.";
       return;
@@ -503,7 +380,7 @@ async function finishDropboxOutputAuth(token) {
     const sourceUri = await findDropboxSourceUri();
     if (sourceUri) {
       await selectOutput(option);
-      await IDB.set(SYNC_SCHEME_KEY, SCHEME_DROPBOX);
+      await fileManager.enterSyncMode(SCHEME_DROPBOX);
       clearPending();
       $notice.value =
         "Dropbox is set up. Your userdata and audio files will sync.";

@@ -35,6 +35,7 @@ import * as _OrchestratorController from "./orchestrator/controller/element.js"
 import * as _OrchestratorCooperativePlaylists from "./orchestrator/cooperative-playlists/element.js"
 import * as _OrchestratorCoverGroups from "./orchestrator/cover-groups/element.js"
 import * as _OrchestratorFavourites from "./orchestrator/favourites/element.js"
+import * as _OrchestratorFileManager from "./orchestrator/file-manager/element.js"
 import * as _OrchestratorMediaSession from "./orchestrator/media-session/element.js"
 import * as _OrchestratorNotificationsOutput from "./orchestrator/notifications/output/element.js"
 import * as _OrchestratorNotificationsScrobbling from "./orchestrator/notifications/scrobbling/element.js"
@@ -125,6 +126,7 @@ export const orchestrator = {
   cooperativePlaylists: _OrchestratorCooperativePlaylists,
   coverGroups: _OrchestratorCoverGroups,
   favourites: _OrchestratorFavourites,
+  fileManager: _OrchestratorFileManager,
   mediaSession: _OrchestratorMediaSession,
   notifications: {
     output: _OrchestratorNotificationsOutput,

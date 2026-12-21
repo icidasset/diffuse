@@ -220,6 +220,20 @@ function remoteNames() {
     .map((name) => name.textContent ?? "");
 }
 
+/**
+ * Wait for the automatic on-load track processing pass to finish. Seeding
+ * while that pass is in flight lets its listing save overwrite the seeded
+ * placeholder with the pre-seed track list.
+ */
+async function waitForInitialProcessing() {
+  const deadline = Date.now() + 20_000;
+
+  while (Date.now() < deadline) {
+    if (localStorage.getItem("facets/data/process-tracks/timestamp")) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /** Add a Firkin account placeholder so the sources overview knows the source. */
 async function seedFirkinSource() {
   const { default: foundation } = await import("~/common/foundation.js");
@@ -825,6 +839,7 @@ describe("facets/data/file-manager", () => {
 
     try {
       await waitForPage(page);
+      await page.evaluate(waitForInitialProcessing);
 
       await page.evaluate(seedFirkinSource);
       await until(() => page.evaluate(hasFirkinSource));

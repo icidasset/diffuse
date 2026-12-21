@@ -71,6 +71,9 @@ const signals = {
     favourites: signal(
       /** @type {import("~/components/orchestrator/favourites/element.js").CLASS | null} */ (null),
     ),
+    fileManager: signal(
+      /** @type {import("~/components/orchestrator/file-manager/element.js").CLASS | null} */ (null),
+    ),
     mediaSession: signal(
       /** @type {import("~/components/orchestrator/media-session/element.js").CLASS | null} */ (null),
     ),
@@ -237,6 +240,7 @@ export const config = {
     coverGroups,
     autoQueue,
     favourites,
+    fileManager,
     mediaSession,
     notifications: {
       output: outputNotifications,
@@ -279,6 +283,7 @@ export const config = {
       coverGroups: signals.orchestrator.coverGroups.get,
       autoQueue: signals.orchestrator.autoQueue.get,
       favourites: signals.orchestrator.favourites.get,
+      fileManager: signals.orchestrator.fileManager.get,
       mediaSession: signals.orchestrator.mediaSession.get,
       notifications: {
         output: signals.orchestrator.notifications.output.get,
@@ -582,6 +587,37 @@ async function favourites() {
   fo.setAttribute("output-selector", o.selector);
 
   return findExistingOrAdd(fo, signals.orchestrator.favourites);
+}
+
+async function fileManager() {
+  const [
+    { CLASS: FileManagerOrchestrator },
+    i,
+    u,
+    o,
+    s,
+    p,
+    m,
+  ] = await Promise.all([
+    import("~/components/orchestrator/file-manager/element.js"),
+    input(),
+    upload(),
+    output(),
+    sources(),
+    processTracks({ disableWhenReady: true }),
+    configuratorMetadata(),
+  ]);
+
+  const fmo = new FileManagerOrchestrator();
+  fmo.setAttribute("group", GROUP);
+  fmo.setAttribute("input-selector", i.selector);
+  fmo.setAttribute("upload-selector", u.selector);
+  fmo.setAttribute("output-selector", o.selector);
+  fmo.setAttribute("sources-selector", s.selector);
+  fmo.setAttribute("process-selector", p.selector);
+  fmo.setAttribute("metadata-selector", m.selector);
+
+  return findExistingOrAdd(fmo, signals.orchestrator.fileManager);
 }
 
 async function mediaSession() {
