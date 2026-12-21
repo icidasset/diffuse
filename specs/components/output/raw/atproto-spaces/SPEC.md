@@ -199,8 +199,11 @@ com.atproto.space.createSpace({
 
 `skey` is omitted because the type fixes it to `self`. Treat
 `SpaceAlreadyExists` as success and continue with the deterministic URI. This
-avoids depending on `listSpaces` and makes first-run and subsequent runs the same
-code path.
+avoids depending on `listSpaces` for personal libraries and makes first-run and
+subsequent runs the same code path. When a device restores a session with no
+local shared-library target, it reads the pointer from the account's synced
+private settings keyring; the deterministic personal Space is used when none is
+found.
 
 ### Phase 2: shared libraries
 
@@ -528,8 +531,11 @@ Implementation notes:
   **Add member** or **Create invite code**, because flipping the policy switches
   reads to the multi-repo credential path and is pointless while the library is
   still single-account. Joining uses an invite code plus the connected account
-  and a separate OAuth request scoped to the owner's authority. The invite code
-  carries the current epoch key wrapped to a one-time secret. **Stop sharing**
+  and an OAuth request that includes the shared library permission. The invite
+  code carries the current epoch key wrapped to a one-time secret and is
+  rejected once the account already has a keyring for that epoch; other devices
+  read the shared Space pointer from the synced settings keyring and unlock it
+  with the recovery code or a passkey. **Stop sharing**
   creates a new epoch and a new recovery code, shows the code once, and
   re-encrypts tracks before restoring the personal policy; re-sharing requires
   adding members again and creating new invite codes. Settings are unaffected:
@@ -588,16 +594,14 @@ space:sh.diffuse.output.settings?authority=self&skey=self
 All three permission strings are **declared verbatim** in the client metadata and
 requested verbatim by `spaceScope()`:
 
-- Personal/owner requests the library `authority=self` string (management +
-  epoch included) plus the settings `authority=self` string. `read` (not
-  `read_self`) is required so the owner can read members' repos once the library
-  is shared.
-- Joined members request the library `authority=*` string plus the settings
-  `authority=self` string. The owner's DID is not known until an invite is
-  opened and client metadata is static, so the library permission asks for all
-  authorities of the type; the space host's member list still decides what the
-  account can reach. The settings permission always targets the member's own
-  Space.
+- Every session requests both library strings (`authority=self` with
+  management + epoch, and `authority=*`) plus the settings `authority=self`
+  string. `read` (not `read_self`) is required so members can read other
+  writers' repos in a shared library. The wildcard library permission lets a
+  new device open a shared Space the account already belongs to; the space
+  host's member list still decides what the account can actually reach. The
+  settings permission always targets the member's own Space, and its keyring
+  carries the shared Space pointer used to reattach a device without an invite.
 - The library permissions **do not** include `sh.diffuse.output.setting`; that
   collection belongs only to the settings permission.
 
@@ -1302,8 +1306,10 @@ follow-up):
    key itself.
 3. On acceptance the invitee unwraps it and re-wraps it under their own
    passkey/recovery KEK, stored in their own keyring.
-4. The secret is single-use: the owner discards it after confirmation, and any
-   rotation makes it useless.
+4. The invite is single-use per account: once the member's keyring contains that
+   epoch, reusing the invite is rejected and the device must unlock with the
+   recovery code or a passkey instead. Key rotation makes old invites useless
+   for future epochs.
 
 This stays symmetric-only, so it keeps the PQ posture. Adding member public keys
 would enable a keyless flow but needs a hybrid X25519 + ML-KEM wrap; do not use
@@ -1311,9 +1317,9 @@ plain X25519.
 
 A re-invite after the owner stopped sharing carries a new epoch. The member's
 existing keyring keeps the old epoch in `history`, makes the new epoch current,
-and stores a fresh recovery code (shown once). An invite for the epoch the
-member already has only unlocks a session that lost its device key; it does not
-replace the keyring.
+and stores a fresh recovery code (shown once). An invite for an epoch the member
+already has is rejected as already used; it does not unlock or replace the
+keyring.
 
 ##### Rotation on stop sharing
 
@@ -1414,7 +1420,10 @@ The settings keyring is created during encryption or the first join with the
 same recovery entry as the library. A recovery unlock (or passkey unlock) of the
 library opens settings automatically. If the automatic settings-Space setup was
 denied or failed, the next recovery unlock retries it automatically with the
-recovery KEK, so there is no separate setup form.
+recovery KEK, so there is no separate setup form. The settings keyring also
+stores `sharedLibrary`, the shared Space URI the account is joined to, so
+another device can reattach without reusing an invite code or needing a broad
+Space-listing scope.
 
 ##### Scope
 

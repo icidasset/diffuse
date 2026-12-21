@@ -22,6 +22,12 @@
   margin: var(--space-md) 0 var(--space-2xs);
 }
 
+.library-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
 .facet__right .button-row + .button-row {
   margin-top: var(--space-xs);
 }

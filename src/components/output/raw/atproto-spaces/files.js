@@ -2,6 +2,7 @@ import { parseSpaceRecordUri, parseSpaceRef } from "@atcute/lexicons/syntax";
 
 import {
   AUDIO_FILE_COLLECTION,
+  PERSONAL_TARGET,
   SPACE_KEY,
   SPACE_TYPE,
   TARGET_PREFIX,
@@ -86,8 +87,8 @@ export function parseFileURI(uri) {
  */
 export function ownSpaceURI(did) {
   try {
-    return localStorage.getItem(`${TARGET_PREFIX}/${did}`) ??
-      buildSpaceURI(did);
+    const stored = localStorage.getItem(`${TARGET_PREFIX}/${did}`);
+    return stored && stored !== PERSONAL_TARGET ? stored : buildSpaceURI(did);
   } catch {
     return buildSpaceURI(did);
   }

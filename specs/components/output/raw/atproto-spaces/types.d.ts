@@ -163,6 +163,18 @@ export type ATProtoSpacesOutputElement = OutputElement & {
   /** Whether the output is pointed at another account's shared space. */
   shared: SignalReader<boolean>;
 
+  /**
+   * The shared library Space URI this account is joined to, even while its
+   * personal library is active. Null when no shared library is known.
+   */
+  joinedSharedLibrary: SignalReader<string | null>;
+
+  /**
+   * Switch the active library to the personal Space (`null`) or a joined shared
+   * Space URI, then reload so the Space, keyring, and local cache reset.
+   */
+  selectLibrary(target: string | null): Promise<void>;
+
   /** The recovery code generated when joining an encrypted shared library. */
   joinRecovery: SignalReader<string | null>;
 

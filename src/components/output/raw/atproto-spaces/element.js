@@ -36,6 +36,7 @@ import {
   PENDING_INVITE_KEY,
   PENDING_TARGET_KEY,
   PERSONAL_SPACE_POLICY,
+  PERSONAL_TARGET,
   SETTINGS_SPACE_KEY,
   SETTINGS_SPACE_TYPE,
   SPACE_KEY,
@@ -205,6 +206,11 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   /** The space this account's output is pointed at, if it was joined. */
   #targetSpace = /** @type {string | null} */ (null);
 
+  /** Whether this device explicitly selected the personal library. */
+  #selectedPersonal = false;
+
+  #joinedSharedLibrary = signal(/** @type {string | null} */ (null));
+
   /** @type {ReturnType<typeof createSpaceReader> | null} */
   #reader = null;
 
@@ -262,6 +268,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   sharing = this.#sharing.get;
   members = this.#members.get;
   shared = this.#shared.get;
+  joinedSharedLibrary = this.#joinedSharedLibrary.get;
   joinRecovery = this.#joinRecovery.get;
   hiddenItems = this.#hiddenList.get;
 
@@ -370,19 +377,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
    * @returns {Promise<void>}
    */
   async login(identifier) {
-    // A reconnect must ask for the same authority this account was using, or
-    // a shared library's stored target would be unreachable.
-    /** @type {string | null} */
-    let target = null;
-
-    try {
-      const did = await resolveDid(identifier);
-      target = localStorage.getItem(`${TARGET_PREFIX}/${did}`);
-    } catch {
-      // Let the OAuth flow report a resolution error.
-    }
-
-    await oauthLogin(identifier, { target });
+    await oauthLogin(identifier);
   }
 
   /**
@@ -644,9 +639,34 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
           this.#setSession(session, result.finalized);
 
           try {
+            if (!this.#targetSpace && !this.#selectedPersonal) {
+              const discovered = await this.#discoverSharedSpace();
+              if (discovered) {
+                this.#targetSpace = discovered;
+                this.#shared.value = true;
+                this.#sharing.value = "members";
+                this.#joinedSharedLibrary.value = discovered;
+                try {
+                  localStorage.setItem(
+                    `${TARGET_PREFIX}/${session.info.sub}`,
+                    discovered,
+                  );
+                } catch {
+                  // Discovery can repeat on the next load if storage is blocked.
+                }
+              }
+            }
+
             await this.#ensureSpace();
             await this.#ensureEncryption();
             await this.#adoptPendingInvite();
+
+            await this.#syncSharedLibraryPointer().catch((err) => {
+              console.warn(
+                "ATProto Spaces: could not store shared library pointer",
+                err,
+              );
+            });
 
             void this.#ensureSettingsEncryption().catch(() => {});
             void this.#flushSettings();
@@ -743,12 +763,17 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       }
     }
 
-    this.#targetSpace = localStorage.getItem(
+    const storedTarget = localStorage.getItem(
       `${TARGET_PREFIX}/${session.info.sub}`,
     );
+    this.#selectedPersonal = storedTarget === PERSONAL_TARGET;
+    this.#targetSpace = storedTarget && !this.#selectedPersonal
+      ? storedTarget
+      : null;
     this.#shared.value = this.#targetSpace !== null &&
       parseSpaceRef(this.#targetSpace).authority !== session.info.sub;
     this.#sharing.value = this.#shared.value ? "members" : null;
+    this.#joinedSharedLibrary.value = null;
     this.#members.value = [];
 
     this.#fetchHandle(session.info.sub);
@@ -769,6 +794,8 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     this.#dek = null;
     this.#dekBytes = null;
     this.#targetSpace = null;
+    this.#selectedPersonal = false;
+    this.#joinedSharedLibrary.value = null;
     this.#reader = null;
     this.#sharing.value = null;
     this.#members.value = [];
@@ -860,6 +887,144 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   }
 
   // SPACE
+
+  /**
+   * Find the shared library Space this account is joined to when this device
+   * has no stored target. The pointer lives in the private settings keyring so
+   * it syncs across the account's devices without a broad Space listing scope.
+   *
+   * @returns {Promise<string | null>}
+   */
+  async #discoverSharedSpace() {
+    const rpc = this.#rpc;
+    const did = this.#did.value;
+    if (!rpc || !did) return null;
+
+    try {
+      const settingsSpace = await this.#ensureSettingsSpace(false);
+      if (!settingsSpace) return null;
+
+      const keyring = await this.#readSettingsKeyring();
+      const target = keyring?.sharedLibrary;
+      if (typeof target !== "string") return null;
+
+      const ref = parseSpaceRef(target);
+      if (ref.type !== SPACE_TYPE || ref.authority === did) return null;
+
+      // Only reattach libraries this account has already joined. Being listed
+      // as a pending member before accepting an invite should not switch the
+      // output to a shared Space without its keyring.
+      try {
+        const entries = await this.#ensureReader(target).listRecords(
+          did,
+          KEYRING_COLLECTION,
+        );
+        if (entries.length > 0) return target;
+      } catch (err) {
+        console.warn(
+          "ATProto Spaces: could not check shared space keyring via reader",
+          err,
+        );
+      }
+
+      const entries = await this.#listRecords(
+        rpc,
+        target,
+        did,
+        KEYRING_COLLECTION,
+      );
+      return entries.length > 0 ? target : null;
+    } catch (err) {
+      console.warn(
+        "ATProto Spaces: could not restore shared library target",
+        err,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Persist the current shared library target in the private settings keyring
+   * so the account's other devices can reattach without an invite code.
+   *
+   * @returns {Promise<void>}
+   */
+  async #syncSharedLibraryPointer() {
+    const rpc = this.#rpc;
+    const did = this.#did.value;
+    if (!rpc || !did) return;
+
+    const settingsSpace = await this.#ensureSettingsSpace(false);
+    if (!settingsSpace) {
+      if (this.#targetSpace) {
+        this.#joinedSharedLibrary.value = this.#targetSpace;
+      }
+      return;
+    }
+
+    const keyring = await this.#readSettingsKeyring();
+    const joined = typeof keyring?.sharedLibrary === "string"
+      ? keyring.sharedLibrary
+      : null;
+    this.#joinedSharedLibrary.value = joined;
+
+    const target = this.#targetSpace;
+    if (!target) return;
+
+    if (!keyring) {
+      this.#joinedSharedLibrary.value = target;
+      return;
+    }
+
+    if (keyring.sharedLibrary === target) return;
+
+    await this.#writeSettingsKeyring({ ...keyring, sharedLibrary: target });
+    this.#joinedSharedLibrary.value = target;
+  }
+
+  /**
+   * Forget the shared library target synced to the account's other devices.
+   *
+   * @returns {Promise<void>}
+   */
+  async #clearSharedLibraryPointer() {
+    const rpc = this.#rpc;
+    const did = this.#did.value;
+    if (!rpc || !did) return;
+
+    const settingsSpace = await this.#ensureSettingsSpace(false);
+    if (!settingsSpace) return;
+
+    const keyring = await this.#readSettingsKeyring();
+    if (!keyring || !("sharedLibrary" in keyring)) return;
+
+    const { sharedLibrary: _sharedLibrary, ...rest } = keyring;
+    await this.#writeSettingsKeyring(rest);
+    this.#joinedSharedLibrary.value = null;
+  }
+
+  /**
+   * Switch the active library between the personal Space and a joined shared
+   * Space, then reload so all per-Space state resets.
+   *
+   * @param {string | null} target Shared Space URI, or null for personal.
+   * @returns {Promise<void>}
+   */
+  async selectLibrary(target) {
+    const did = this.#did.value;
+    if (!did) throw new Error("Sign in with AT Protocol first.");
+
+    if (target !== null) parseSpaceRef(target);
+
+    const active = this.#shared.value ? this.#targetSpace : null;
+    if (active === target) return;
+
+    localStorage.setItem(
+      `${TARGET_PREFIX}/${did}`,
+      target ?? PERSONAL_TARGET,
+    );
+    location.reload();
+  }
 
   /**
    * @returns {Promise<string>}
@@ -3524,7 +3689,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     localStorage.setItem(PENDING_INVITE_KEY, code);
 
     try {
-      await oauthLogin(identifier, { target: payload.s });
+      await oauthLogin(identifier);
     } catch (err) {
       // The redirect never started; don't leave a target that the next load
       // would apply without its grant.
@@ -3545,6 +3710,13 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     localStorage.removeItem(PENDING_TARGET_KEY);
     localStorage.removeItem(PENDING_INVITE_KEY);
+
+    await this.#clearSharedLibraryPointer().catch((err) => {
+      console.warn(
+        "ATProto Spaces: could not clear shared library pointer",
+        err,
+      );
+    });
 
     await this.logout();
   }
@@ -3583,28 +3755,15 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     const existing = this.#keyring;
 
-    if (existing && epochId === currentEpochId(existing)) {
-      // The invite is for the epoch this member already has. It can still
-      // unlock a session whose device key was lost, so use it rather than
-      // replacing the keyring.
-      if (this.#encryption.value.state !== "unlocked" || !this.#dek) {
-        await this.#applyUnwrappedKeys(
-          new Map([[epochId, key]]),
-          epochId,
-          "device",
-        );
-        this.#keyringLoaded = true;
-        await this.#enrollDevice();
-      }
-
-      return;
-    }
-
-    if (
-      existing && allEpochs(existing).some((epoch) => epoch.id === epochId)
-    ) {
-      // A stale invite for an epoch that is no longer current.
-      return;
+    if (existing && allEpochs(existing).some((epoch) => epoch.id === epochId)) {
+      // Invites are single-use. Once this account has a keyring for the epoch,
+      // another device must unlock it with the recovery code or a passkey
+      // rather than reusing the invite.
+      throw new Error(
+        epochId === currentEpochId(existing)
+          ? "This invite has already been used. Unlock this shared library with your recovery code or passkey instead."
+          : "This invite is for an older library key. Ask the owner for a new invite, or unlock with your recovery code.",
+      );
     }
 
     const createdAt = new Date().toISOString();

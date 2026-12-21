@@ -156,13 +156,15 @@ export const SPACES_SCOPE =
 /**
  * The scope to request for a session.
  *
- * @param {{ target?: string | null }} [options]
+ * Both library permissions are requested so a device without a stored target
+ * can discover and reattach a shared library the account already belongs to.
+ * The Space host's member list still decides which Space the account can
+ * actually reach.
+ *
  * @returns {string}
  */
-export function spaceScope({ target = null } = {}) {
-  return `atproto ${BLOB_SCOPE} ${
-    target ? SHARED_SPACE_SCOPE : PERSONAL_SPACE_SCOPE
-  } ${SETTINGS_SPACE_SCOPE}`;
+export function spaceScope() {
+  return SPACES_SCOPE;
 }
 const STORAGE_NAME = "diffuse/output/raw/atproto-spaces/atcute/oauth";
 const CLIENT_KEY = "diffuse/output/raw/atproto-spaces";
@@ -377,10 +379,9 @@ function asDid(did) {
  * space.
  *
  * @param {string} identifier
- * @param {{ target?: string | null }} [options]
  */
-export function login(identifier, { target = null } = {}) {
-  const scope = spaceScope({ target });
+export function login(identifier) {
+  const scope = spaceScope();
 
   return withOAuthContext(OWNER, configure, async () => {
     localStorage.setItem(

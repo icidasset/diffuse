@@ -83,6 +83,9 @@ export const AUDIO_FILE_COLLECTION = "sh.diffuse.output.audioFile";
 /** Per-DID key for the space this account's output is pointed at. */
 export const TARGET_PREFIX = "diffuse/output/raw/atproto-spaces/target";
 
+/** Stored target value meaning the account chose its personal library. */
+export const PERSONAL_TARGET = "personal";
+
 /** Set before an OAuth redirect so the callback can resume the join. */
 export const PENDING_TARGET_KEY =
   "diffuse/output/raw/atproto-spaces/pending-target";

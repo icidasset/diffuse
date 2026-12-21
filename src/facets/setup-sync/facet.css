@@ -135,6 +135,12 @@
   margin: var(--space-sm) 0 0;
 }
 
+.library-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
 .service-panel > .caption {
   margin: var(--space-2xs) 0;
 }

@@ -966,44 +966,6 @@ async function unlockAtmosphereWithRecovery(e) {
   }
 }
 
-/**
- * @param {SubmitEvent} e
- */
-async function joinSharedSpace(e) {
-  e.preventDefault();
-
-  const input = /** @type {HTMLInputElement | null} */ (
-    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
-  );
-  const code = input?.value?.trim();
-  if (!code || $working.value) return;
-
-  clearMessages();
-  $working.value = "atmosphere";
-
-  try {
-    const spaces = await getSpacesElement();
-    await spaces.whenRestored();
-
-    const identifier = spaces.handle() ?? spaces.did();
-    if (!identifier) {
-      throw new Error("Connect your Atmosphere account first.");
-    }
-
-    writePending({ service: "atmosphere" });
-    $joinRecoveryHidden.value = false;
-    await spaces.join(identifier, code);
-  } catch (err) {
-    clearPending();
-    setError(
-      "atmosphere",
-      err instanceof Error ? err.message : "Could not join the shared library",
-    );
-  } finally {
-    $working.value = null;
-  }
-}
-
 async function disableAtmosphereSharing() {
   await withSpaceAction(async () => {
     const spaces = await activeSpaces();
@@ -1145,6 +1107,14 @@ async function addAtmospherePasskey() {
   });
 }
 
+/** @param {string | null} target */
+async function selectAtmosphereLibrary(target) {
+  await withSpaceAction(async () => {
+    const spaces = await activeSpaces();
+    await spaces.selectLibrary(target);
+  });
+}
+
 function closeAtmosphereDialog() {
   closeSuggestions();
   $atmosphereDialog.value = false;
@@ -1230,6 +1200,7 @@ effect(() => {
     : null;
   const encryption = spaces?.encryption() ?? null;
   const spaceShared = spaces?.shared() ?? false;
+  const joinedSharedLibrary = spaces?.joinedSharedLibrary() ?? null;
   const sharing = spaces?.sharing() ?? null;
   const spaceMembers = spaces?.members() ?? [];
   const hiddenItems = spaces?.hiddenItems() ?? [];
@@ -1244,6 +1215,9 @@ effect(() => {
   const joinRecoveryCopied = $joinRecoveryCopied.value;
   const atmosphereError = messageService === "atmosphere" ? error : null;
   const atmosphereNotice = messageService === "atmosphere" ? notice : null;
+  const spaceError = spaces?.problem()?.message ?? null;
+  const showMembers = Boolean(spaces?.ready()) &&
+    (encryption?.state === "unlocked" || encryption?.state === "disabled");
   const dropboxError = messageService === "dropbox" ? error : null;
   const dropboxNotice = messageService === "dropbox" ? notice : null;
   const showAtmospherePanel = Boolean(spaces && atmosphereDid) ||
@@ -1392,12 +1366,48 @@ effect(() => {
                       ? `@${atmosphereHandle}`
                       : atmosphereDid}</strong>
                   </p>
+                  ${joinedSharedLibrary
+                    ? html`
+                      <div class="library-switcher">
+                        <span class="caption">Library</span>
+                        <div class="button-row">
+                          <button
+                            class="button--small ${spaceShared
+                              ? ""
+                              : "button--brand"}"
+                            type="button"
+                            ?disabled="${spaceBusy}"
+                            @click="${() => selectAtmosphereLibrary(null)}"
+                          >
+                            My own library
+                          </button>
+                          <button
+                            class="button--small ${spaceShared
+                              ? "button--brand"
+                              : ""}"
+                            type="button"
+                            ?disabled="${spaceBusy}"
+                            @click="${() =>
+                              selectAtmosphereLibrary(joinedSharedLibrary)}"
+                          >
+                            Shared library
+                          </button>
+                        </div>
+                      </div>
+                    `
+                    : nothing}
+                  ${spaceError
+                    ? html`
+                      <div class="callout callout--danger">${spaceError}</div>
+                    `
+                    : nothing}
                   ${encryption?.state === "locked"
                     ? html`
                       <h3>Encrypted library</h3>
                       <p class="caption">
-                        Unlock your library to continue setup. Use your passkey
-                        or recovery code.
+                        ${spaceShared
+                          ? "This device is attached to your shared library. Unlock it with the shared-library recovery code or a passkey."
+                          : "Unlock your library to continue setup. Use your passkey or recovery code."}
                       </p>
                       ${hasPasskey
                         ? html`
@@ -1450,58 +1460,157 @@ effect(() => {
                       </p>
                     `
                     : nothing}
-                  <h3>Members</h3>
-                  ${spaceShared
+                  ${showMembers
                     ? html`
-                      <p class="caption">
-                        This is a shared library. This account writes its own
-                        records; records from other members are read-only.
-                      </p>
-                      <div class="button-row">
-                        <button
-                          class="button--small"
-                          type="button"
-                          ?disabled="${spaceBusy}"
-                          @click="${leaveAtmosphereShared}"
-                        >
-                          <i class="ph-bold ph-sign-out"></i>
-                          Leave shared library
-                        </button>
-                      </div>
-                    `
-                    : html`
-                      <p class="caption">
-                        ${sharing === "members"
-                          ? `Shared with ${spaceMembers.length} member${
-                            spaceMembers.length === 1 ? "" : "s"
-                          }.`
-                          : "Add a member to share this library. The first member turns it into a shared Space."}
-                        ${sharing === "members" && spaceMembers.length > 0
-                          ? " Add the member before creating an invite code; the code only grants access to listed members."
-                          : nothing}
-                      </p>
-                      ${sharing === "members" && spaceMembers.length > 0
+                      <h3>Members</h3>
+                      ${spaceShared
                         ? html`
+                          <p class="caption">
+                            This is a shared library. This account writes its own
+                            records; records from other members are read-only.
+                          </p>
+                          <div class="button-row">
+                            <button
+                              class="button--small"
+                              type="button"
+                              ?disabled="${spaceBusy}"
+                              @click="${leaveAtmosphereShared}"
+                            >
+                              <i class="ph-bold ph-sign-out"></i>
+                              Leave shared library
+                            </button>
+                          </div>
+                        `
+                        : html`
+                          <p class="caption">
+                            ${sharing === "members"
+                              ? `Shared with ${spaceMembers.length} member${
+                                spaceMembers.length === 1 ? "" : "s"
+                              }.`
+                              : "Add a member to share this library. The first member turns it into a shared Space."}
+                            ${sharing === "members" && spaceMembers.length > 0
+                              ? " Add the member before creating an invite code; the code only grants access to listed members."
+                              : nothing}
+                          </p>
+                          ${sharing === "members" && spaceMembers.length > 0
+                            ? html`
+                              <ul class="connect-list">
+                                ${spaceMembers.map((member) =>
+                                  html`
+                                    <li class="connect-item">
+                                      <div class="connect-item__info">
+                                        <span class="connect-item__name">
+                                          ${member.handle
+                                            ? `@${member.handle}`
+                                            : member.did}
+                                        </span>
+                                      </div>
+                                      <button
+                                        class="button--plain button--icon"
+                                        aria-label="Remove member"
+                                        title="Remove member"
+                                        ?disabled="${spaceBusy}"
+                                        @click="${() =>
+                                          removeAtmosphereMember(member.did)}"
+                                      >
+                                        <i class="ph-fill ph-user-minus"></i>
+                                      </button>
+                                    </li>
+                                  `
+                                )}
+                              </ul>
+                            `
+                            : nothing}
+                          <div class="button-row">
+                            <button
+                              class="button--brand button--small"
+                              type="button"
+                              ?disabled="${spaceBusy}"
+                              @click="${openAddMember}"
+                            >
+                              <i class="ph-bold ph-user-plus"></i>
+                              Add member
+                            </button>
+                            ${sharing === "members" && spaceMembers.length > 0
+                              ? html`
+                                <button
+                                  class="button--small"
+                                  type="button"
+                                  ?disabled="${spaceBusy}"
+                                  @click="${createAtmosphereInvite}"
+                                >
+                                  <i class="ph-bold ph-link"></i>
+                                  Create invite code
+                                </button>
+                              `
+                              : nothing}
+                            ${sharing === "members"
+                              ? html`
+                                <button
+                                  class="button--danger button--small"
+                                  type="button"
+                                  ?disabled="${spaceBusy}"
+                                  @click="${openStopSharing}"
+                                >
+                                  <i class="ph-bold ph-lock-open"></i>
+                                  Stop sharing
+                                </button>
+                              `
+                              : nothing}
+                          </div>
+                          ${sharing === "members"
+                            ? html`
+                              <p class="caption">
+                                Removing a member stops future access, but does not
+                                change the key. Anything they already synced stays
+                                readable to them. Stop sharing to create a new key.
+                              </p>
+                            `
+                            : nothing}
+                          ${inviteCode
+                            ? html`
+                              <p class="caption">Send this code to the member:</p>
+                              <pre class="recovery-code">${inviteCode}</pre>
+                              <div class="button-row">
+                                <button
+                                  class="button--small"
+                                  type="button"
+                                  @click="${copyInvite}"
+                                >
+                                  <i class="ph-bold ${inviteCopied
+                                    ? "ph-check"
+                                    : "ph-copy"}"></i>
+                                  ${inviteCopied ? "Copied" : "Copy"}
+                                </button>
+                              </div>
+                            `
+                            : nothing}
+                        `}
+                      ${(spaceShared || sharing === "members") &&
+                          hiddenItems.length > 0
+                        ? html`
+                          <h3>Hidden items</h3>
+                          <p class="caption">
+                            Items this account removed from its view of the shared
+                            library. Restoring one adds it back for this account
+                            only.
+                          </p>
                           <ul class="connect-list">
-                            ${spaceMembers.map((member) =>
+                            ${hiddenItems.map((item) =>
                               html`
                                 <li class="connect-item">
                                   <div class="connect-item__info">
                                     <span class="connect-item__name">
-                                      ${member.handle
-                                        ? `@${member.handle}`
-                                        : member.did}
+                                      ${item.label ?? item.key}
                                     </span>
                                   </div>
                                   <button
                                     class="button--plain button--icon"
-                                    aria-label="Remove member"
-                                    title="Remove member"
+                                    aria-label="Restore"
                                     ?disabled="${spaceBusy}"
-                                    @click="${() =>
-                                      removeAtmosphereMember(member.did)}"
+                                    @click="${() => restoreHidden(item.rkey)}"
                                   >
-                                    <i class="ph-fill ph-user-minus"></i>
+                                    <i class="ph-bold ph-arrow-counter-clockwise"></i>
                                   </button>
                                 </li>
                               `
@@ -1509,126 +1618,6 @@ effect(() => {
                           </ul>
                         `
                         : nothing}
-                      <div class="button-row">
-                        <button
-                          class="button--brand button--small"
-                          type="button"
-                          ?disabled="${spaceBusy}"
-                          @click="${openAddMember}"
-                        >
-                          <i class="ph-bold ph-user-plus"></i>
-                          Add member
-                        </button>
-                        ${sharing === "members" && spaceMembers.length > 0
-                          ? html`
-                            <button
-                              class="button--small"
-                              type="button"
-                              ?disabled="${spaceBusy}"
-                              @click="${createAtmosphereInvite}"
-                            >
-                              <i class="ph-bold ph-link"></i>
-                              Create invite code
-                            </button>
-                          `
-                          : nothing}
-                        ${sharing === "members"
-                          ? html`
-                            <button
-                              class="button--danger button--small"
-                              type="button"
-                              ?disabled="${spaceBusy}"
-                              @click="${openStopSharing}"
-                            >
-                              <i class="ph-bold ph-lock-open"></i>
-                              Stop sharing
-                            </button>
-                          `
-                          : nothing}
-                      </div>
-                      ${sharing === "members"
-                        ? html`
-                          <p class="caption">
-                            Removing a member stops future access, but does not
-                            change the key. Anything they already synced stays
-                            readable to them. Stop sharing to create a new key.
-                          </p>
-                        `
-                        : nothing}
-                      ${inviteCode
-                        ? html`
-                          <p class="caption">Send this code to the member:</p>
-                          <pre class="recovery-code">${inviteCode}</pre>
-                          <div class="button-row">
-                            <button
-                              class="button--small"
-                              type="button"
-                              @click="${copyInvite}"
-                            >
-                              <i class="ph-bold ${inviteCopied
-                                ? "ph-check"
-                                : "ph-copy"}"></i>
-                              ${inviteCopied ? "Copied" : "Copy"}
-                            </button>
-                          </div>
-                        `
-                        : nothing}
-                    `}
-                  ${(spaceShared || sharing === "members") &&
-                      hiddenItems.length > 0
-                    ? html`
-                      <h3>Hidden items</h3>
-                      <p class="caption">
-                        Items this account removed from its view of the shared
-                        library. Restoring one adds it back for this account
-                        only.
-                      </p>
-                      <ul class="connect-list">
-                        ${hiddenItems.map((item) =>
-                          html`
-                            <li class="connect-item">
-                              <div class="connect-item__info">
-                                <span class="connect-item__name">
-                                  ${item.label ?? item.key}
-                                </span>
-                              </div>
-                              <button
-                                class="button--plain button--icon"
-                                aria-label="Restore"
-                                ?disabled="${spaceBusy}"
-                                @click="${() => restoreHidden(item.rkey)}"
-                              >
-                                <i class="ph-bold ph-arrow-counter-clockwise"></i>
-                              </button>
-                            </li>
-                          `
-                        )}
-                      </ul>
-                    `
-                    : nothing}
-                  ${!spaceShared && encryption?.state !== "unlocking" &&
-                      encryption?.state !== "migrating"
-                    ? html`
-                      <form @submit="${joinSharedSpace}">
-                        <label>
-                          <span class="caption">Join a shared library</span>
-                          <input
-                            id="sync-atmosphere-invite"
-                            autocomplete="off"
-                            spellcheck="false"
-                            required
-                          />
-                        </label>
-                        <p class="button-row">
-                          <button
-                            class="button--small"
-                            ?disabled="${spaceBusy}"
-                          >
-                            <i class="ph-bold ph-users-three"></i>
-                            Join shared library
-                          </button>
-                        </p>
-                      </form>
                     `
                     : nothing}
                   ${!spaceShared && encryption?.state === "unlocked"

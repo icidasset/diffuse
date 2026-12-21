@@ -44,6 +44,10 @@
             "type": "array",
             "items": { "type": "ref", "ref": "#epoch" },
             "description": "wrapped keys for superseded epochs"
+          },
+          "sharedLibrary": {
+            "type": "string",
+            "description": "the shared library Space URI this account is currently joined to, if any; stored in the private settings keyring so other devices can reattach without an invite"
           }
         }
       }

@@ -459,6 +459,7 @@ effect(() => {
   const sharing = spaces.sharing();
   const spaceMembers = spaces.members();
   const spaceShared = spaces.shared();
+  const joinedSharedLibrary = spaces.joinedSharedLibrary();
   const hiddenItems = spaces.hiddenItems();
   const joinRecovery = spaces.joinRecovery();
   const inviteCode = $inviteCode.value;
@@ -524,6 +525,37 @@ effect(() => {
                 : nothing}
               ${spaceNotice
                 ? html`<p class="caption">${spaceNotice}</p>`
+                : nothing}
+
+              ${joinedSharedLibrary
+                ? html`
+                  <div class="library-switcher">
+                    <span class="caption">Library</span>
+                    <div class="button-row">
+                      <button
+                        class="button--small ${spaceShared
+                          ? ""
+                          : "button--brand"}"
+                        type="button"
+                        ?disabled="${spaceWorking}"
+                        @click="${() => selectAtmosphereLibrary(null)}"
+                      >
+                        My own library
+                      </button>
+                      <button
+                        class="button--small ${spaceShared
+                          ? "button--brand"
+                          : ""}"
+                        type="button"
+                        ?disabled="${spaceWorking}"
+                        @click="${() =>
+                          selectAtmosphereLibrary(joinedSharedLibrary)}"
+                      >
+                        Shared library
+                      </button>
+                    </div>
+                  </div>
+                `
                 : nothing}
 
               <div class="button-row">
@@ -1402,6 +1434,13 @@ async function joinShared(e) {
 
   await withSpaceAction(async () => {
     await spaces.join(identifier, code);
+  });
+}
+
+/** @param {string | null} target */
+async function selectAtmosphereLibrary(target) {
+  await withSpaceAction(async () => {
+    await spaces.selectLibrary(target);
   });
 }
 
