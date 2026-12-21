@@ -184,7 +184,39 @@ async function parseUrlStream(url, options) {
 }
 
 /**
- * @param {{ includeArtwork?: boolean; filename?: string; mimeType?: string; stream?: ReadableStream; urls?: Urls; signal?: AbortSignal; }} _
+ * Parse metadata from a Blob URL by reading the blob into memory.
+ *
+ * @param {string} url
+ * @param {{ includeArtwork?: boolean; signal?: AbortSignal }} options
+ * @returns {Promise<any>}
+ */
+async function parseBlobUrl(url, { includeArtwork, signal }) {
+  const blob = await fetch(url, { signal }).then((r) => r.blob());
+  // Blob URLs carry no filename, so the URL path is just the blob's UUID.
+  // Without a path or a recognised MIME-type music-metadata falls back to
+  // content-sniffing, whose content-type matcher is broken in the browser
+  // bundle (the `content-type` CJS interop leaves `default` undefined, so
+  // `findLoaderForContentType` always throws — see the range-tokenizer
+  // branch below for the same issue). Derive a filename from the blob's
+  // MIME type so the parser is picked by extension instead.
+  const ext = MIME_TO_EXT[blob.type];
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  return await parseBuffer(
+    buffer,
+    ext ? { path: `file.${ext}` } : undefined,
+    { skipCovers: !includeArtwork },
+  );
+}
+
+/**
+ * @param {{
+ *   includeArtwork?: boolean;
+ *   filename?: string;
+ *   mimeType?: string;
+ *   stream?: ReadableStream;
+ *   urls?: Urls;
+ *   signal?: AbortSignal;
+ * }} _
  * @returns {Promise<Extraction>}
  */
 export async function musicMetadataTags({
@@ -202,21 +234,7 @@ export async function musicMetadataTags({
   let meta;
 
   if (urls?.get.startsWith("blob:")) {
-    const blob = await fetch(urls.get, { signal }).then((r) => r.blob());
-    // Blob URLs carry no filename, so the URL path is just the blob's UUID.
-    // Without a path or a recognised MIME-type music-metadata falls back to
-    // content-sniffing, whose content-type matcher is broken in the browser
-    // bundle (the `content-type` CJS interop leaves `default` undefined, so
-    // `findLoaderForContentType` always throws — see the range-tokenizer
-    // branch below for the same issue). Derive a filename from the blob's
-    // MIME type so the parser is picked by extension instead.
-    const ext = MIME_TO_EXT[blob.type];
-    const buffer = new Uint8Array(await blob.arrayBuffer());
-    meta = await parseBuffer(
-      buffer,
-      ext ? { path: `file.${ext}` } : undefined,
-      { skipCovers: !includeArtwork },
-    );
+    meta = await parseBlobUrl(urls.get, { includeArtwork, signal });
   } else if (urls) {
     const httpClient = new HttpClient(urls.head, {
       resolveUrl: false,
@@ -305,9 +323,11 @@ export async function musicMetadataTags({
         });
       } catch (err) {
         if (signal?.aborted || !isRangeUnsupportedError(err)) throw err;
-        // A server without Range support can still be parsed in one streaming
-        // GET; this is slower than partial reads but avoids failing metadata
-        // and artwork extraction outright.
+        // A server without Range support (notably Atmosphere PDS blob
+        // endpoints) can still be parsed in one streaming GET; pass the
+        // response body to the parser as a ReadableStream. This is slower than
+        // partial reads and requires reading the whole stream, but avoids
+        // failing metadata and artwork extraction outright.
         meta = await parseUrlStream(urls.get, {
           filename,
           urlFilename,

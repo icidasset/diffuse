@@ -210,62 +210,10 @@ export async function list(cachedTracks = []) {
   return [...tracks, ...otherTracks, sourceTrack];
 }
 
-/** @type {Map<string, Promise<string>>} */
-const wholeFileURLs = new Map();
-const WHOLE_FILE_CACHE_LIMIT = 4;
-const WHOLE_FILE_REVOKE_DELAY_MS = 120_000;
-
-/**
- * Download a whole blob once and hand out a Blob URL for parsing.
- *
- * @param {import("@specs/components/output/raw/atproto-spaces/types.d.ts").ATProtoSpacesOutputElement} out
- * @param {string} key
- * @param {{ cid: string }} record
- * @param {string} repo
- * @param {string} type
- * @returns {Promise<string>}
- */
-async function wholeFileURL(out, key, record, repo, type) {
-  const cached = wholeFileURLs.get(key);
-  if (cached) {
-    wholeFileURLs.delete(key);
-    wholeFileURLs.set(key, cached);
-    return await cached;
-  }
-
-  const promise = (async () => {
-    const bytes = await out.getAudioFileBytes(record.cid, repo);
-    const blob = new Blob(
-      [/** @type {BlobPart} */ (/** @type {unknown} */ (bytes))],
-      { type },
-    );
-    return URL.createObjectURL(blob);
-  })();
-
-  wholeFileURLs.set(key, promise);
-  promise.catch(() => {
-    if (wholeFileURLs.get(key) === promise) {
-      wholeFileURLs.delete(key);
-    }
-  });
-
-  while (wholeFileURLs.size > WHOLE_FILE_CACHE_LIMIT) {
-    const oldestKey = wholeFileURLs.keys().next().value;
-    if (oldestKey === undefined) break;
-    const oldest = wholeFileURLs.get(oldestKey);
-    wholeFileURLs.delete(oldestKey);
-    oldest?.then((url) => {
-      setTimeout(() => URL.revokeObjectURL(url), WHOLE_FILE_REVOKE_DELAY_MS);
-    }).catch(() => {});
-  }
-
-  return await promise;
-}
-
 /**
  * @type {InputActions["resolve"]}
  */
-export async function resolve({ uri, wholeFile = false }) {
+export async function resolve({ uri }) {
   const file = parseFileURI(uri);
   if (!file) return undefined;
 
@@ -279,21 +227,6 @@ export async function resolve({ uri, wholeFile = false }) {
 
     const record = await out.getAudioFileRecord(file.rkey, file.repo);
     const type = record.mimeType || mimeType(record.name);
-
-    // Metadata/artwork parsers need the whole file locally (e.g. ID3v1/APEv2
-    // tags at the end of an MP3). Spaces only expose blobs through the
-    // authenticated endpoint, so fetch the whole blob here and expose a Blob
-    // URL instead of making the generic URL-stream fallback buffer the file.
-    if (wholeFile) {
-      const url = await wholeFileURL(
-        out,
-        `${file.repo}/${file.rkey}`,
-        record,
-        file.repo,
-        type,
-      );
-      return { url, expiresAt: Infinity, mimeType: type };
-    }
 
     const resolved = await out.getAudioFileURL(
       record.cid,

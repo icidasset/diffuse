@@ -605,30 +605,6 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   }
 
   /**
-   * Download an audio file blob through the authenticated Space endpoint, for
-   * callers that need random access to the whole file (metadata parsing). Pass
-   * `repo` to read a space member's blob in a shared library.
-   *
-   * @param {string} cid
-   * @param {string} [repo]
-   * @returns {Promise<Uint8Array>}
-   */
-  async getAudioFileBytes(cid, repo) {
-    const ready = await this.#ensureReady();
-    const targetRepo = repo ?? ready.did;
-
-    if (targetRepo === ready.did) {
-      return await this.#getBlob(ready.rpc, ready.space, ready.did, cid);
-    }
-
-    if (!this.#isMultiRepo()) {
-      throw new Error("This file belongs to a different library space.");
-    }
-
-    return await this.#ensureReader(ready.space).getBlob(targetRepo, cid);
-  }
-
-  /**
    * Delete an audio-file metadata record from the library Space.
    *
    * @param {string} rkey

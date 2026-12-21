@@ -816,8 +816,8 @@ Files uploaded by the File Manager are stored as plaintext PDS blobs plus one
    `mimeType`, `size` and the blob reference.
 
 The output element exposes `uploadAudioFile`, `listAudioFiles`,
-`getAudioFileRecord`, `getAudioFileURL`, `getAudioFileBytes` and
-`deleteAudioFile` for the main-thread uploader/input elements. Playback resolves the record by rkey and
+`getAudioFileRecord`, `getAudioFileURL` and `deleteAudioFile` for the
+main-thread uploader/input elements. Playback resolves the record by rkey and
 returns a generic same-origin service-worker proxy URL (`__diffuse/proxy`)
 carrying the upstream URL and signed space-credential headers. Space blobs are served by
 `com.atproto.space.getBlob`, which requires auth as the repo's account or a
@@ -825,14 +825,11 @@ space credential; the public `com.atproto.sync.getBlob` endpoint does not serve
 space blobs (`BlobNotFound`). The service worker moves the signed headers from
 the URL onto the upstream request and forwards `HEAD` and `Range`, so the
 browser's audio element streams and seeks natively. The blob is not end-to-end
-encrypted, but Space access control still applies. If the PDS does not support
-`Range`, metadata extraction falls back to a streaming GET. Callers that need
-the whole file locally (metadata/artwork parsing, so trailing ID3v1 / APEv2
-tags can be read) pass `wholeFile: true` to `resolve()`; the atproto input then
-downloads the blob through `com.atproto.space.getBlob` and returns a Blob URL
-instead of the streaming proxy URL. Playback keeps the streaming proxy URL.
-Deletes remove the metadata record (the PDS garbage-collects the unreferenced
-blob).
+encrypted, but Space access control still applies. Metadata and artwork
+extraction first attempts ranged reads through the proxy. If the PDS does not
+support `Range`, extraction falls back to one streaming GET, passing the
+response body to the parser as a `ReadableStream`. Deletes remove the metadata
+record (the PDS garbage-collects the unreferenced blob).
 
 Track/file URIs use the official SpaceRecordUri format:
 

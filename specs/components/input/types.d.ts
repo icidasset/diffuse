@@ -40,9 +40,7 @@ export type InputActions = {
   detach(args: { fileUriOrScheme: string; tracks: Track[] }): Promise<Track[]>;
   groupConsult(uris: string[]): Promise<GroupConsult>;
   list(tracks: Track[]): Promise<Track[]>;
-  resolve(
-    args: { method?: string; uri: string; wholeFile?: boolean },
-  ): Promise<ResolvedUri>;
+  resolve(args: { method?: string; uri: string }): Promise<ResolvedUri>;
 };
 
 export type InputElement =

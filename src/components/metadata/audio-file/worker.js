@@ -35,11 +35,7 @@ export async function patch({ data: track, ports }) {
   const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   try {
-    const resGet = await input.resolve({
-      method: "GET",
-      uri: track.uri,
-      wholeFile: true,
-    });
+    const resGet = await input.resolve({ method: "GET", uri: track.uri });
     if (!resGet) return track;
 
     const resHead =

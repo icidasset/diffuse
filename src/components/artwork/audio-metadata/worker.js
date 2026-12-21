@@ -33,11 +33,7 @@ export async function get({ data: track, ports }) {
   const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   try {
-    const resGet = await input.resolve({
-      method: "GET",
-      uri: track.uri,
-      wholeFile: true,
-    });
+    const resGet = await input.resolve({ method: "GET", uri: track.uri });
     if (!resGet) {
       // Couldn't obtain the stream/url — a transient input failure, NOT a
       // confirmation that the track has no artwork. Throw so the artwork

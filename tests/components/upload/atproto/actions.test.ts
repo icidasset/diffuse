@@ -52,7 +52,6 @@ describe("components/upload/atproto actions", () => {
       };
       const recordCalls = [];
       const urlCalls = [];
-      const byteCalls = [];
       element.getAudioFileRecord = async (rkey, repo) => {
         recordCalls.push({ rkey, repo });
         if (rkey === foreignRecord.rkey) return foreignRecord;
@@ -66,10 +65,6 @@ describe("components/upload/atproto actions", () => {
           url: `https://diffuse.sh/__diffuse/proxy?cid=${cid}`,
           expiresAt: 123,
         };
-      };
-      element.getAudioFileBytes = async (cid, repo) => {
-        byteCalls.push({ cid, repo });
-        return new TextEncoder().encode("audio");
       };
       element.deleteAudioFile = async (rkey) => {
         records.delete(rkey);
@@ -91,10 +86,6 @@ describe("components/upload/atproto actions", () => {
       const consult = await upload.consult(source.uri);
       const listed = await input.list([source]);
       const resolved = await input.resolve({ uri: fileUri });
-      const wholeFile = await input.resolve({
-        uri: fileUri,
-        wholeFile: true,
-      });
       const sources = input.sources(listed);
       const detached = await input.detach({
         fileUriOrScheme: fileUri,
@@ -122,7 +113,6 @@ describe("components/upload/atproto actions", () => {
         consult,
         listedCount: listed.filter((track) => !track.kind).length,
         resolvedUrl: Boolean(resolved?.url),
-        wholeFileUrl: wholeFile?.url?.startsWith("blob:") ?? false,
         sources,
         detachedCount: detached.length,
         foreignConsult,
@@ -132,7 +122,6 @@ describe("components/upload/atproto actions", () => {
         ),
         recordCalls,
         urlCalls,
-        byteCalls,
         recordsLeft: records.size,
       };
     });
@@ -164,11 +153,6 @@ describe("components/upload/atproto actions", () => {
     expect(result.urlCalls).toContainEqual({
       cid: "foreign-cid",
       repo: "did:plc:other",
-    });
-    expect(result.wholeFileUrl).toBe(true);
-    expect(result.byteCalls).toContainEqual({
-      cid: "cid-1",
-      repo: "did:plc:test",
     });
     expect(result.recordsLeft).toBe(0);
   });
