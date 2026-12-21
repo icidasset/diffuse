@@ -21,11 +21,7 @@ import {
   withAuthorizedAgent,
 } from "~/oauth/atproto.js";
 
-import {
-  bundlePlaylistItems,
-  bytesHash,
-  stableHash,
-} from "./common.js";
+import { bundlePlaylistItems, bytesHash, stableHash } from "./common.js";
 
 /**
  * @import {Session} from "@atcute/oauth-browser-client"
@@ -797,7 +793,10 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
         intent,
       );
     } catch (err) {
-      console.warn("ATProto publish: could not persist the publish request", err);
+      console.warn(
+        "ATProto publish: could not persist the publish request",
+        err,
+      );
     }
   }
 

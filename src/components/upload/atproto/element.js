@@ -4,8 +4,8 @@ import { defineElement, DiffuseElement } from "~/common/element.js";
 import { rpc } from "~/common/worker.js";
 import {
   buildFileURI,
-  buildSpaceURI,
   getATProtoSpacesOutput,
+  ownSpaceURI,
   parseFileURI,
   parseSourceURI,
   SCHEME,
@@ -39,7 +39,7 @@ function activeSpace(out) {
     );
   }
 
-  return { did, space: out.space() ?? buildSpaceURI(did) };
+  return { did, space: out.space() ?? ownSpaceURI(did) };
 }
 
 ////////////////////////////////////////////
@@ -65,7 +65,7 @@ export async function consult(uriOrScheme) {
     await out.whenRestored();
 
     const did = out.did();
-    const space = out.space() ?? (did ? buildSpaceURI(did) : null);
+    const space = out.space() ?? (did ? ownSpaceURI(did) : null);
     const available = Boolean(did) && Boolean(space) && out.ready() &&
       (source
         ? source.space === space

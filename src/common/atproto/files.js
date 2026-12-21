@@ -78,6 +78,22 @@ export function parseFileURI(uri) {
 }
 
 /**
+ * Active library Space URI for an account: its joined shared Space when one is
+ * configured locally, otherwise its personal Space.
+ *
+ * @param {string} did
+ * @returns {string}
+ */
+export function ownSpaceURI(did) {
+  try {
+    return localStorage.getItem(`${TARGET_PREFIX}/${did}`) ??
+      buildSpaceURI(did);
+  } catch {
+    return buildSpaceURI(did);
+  }
+}
+
+/**
  * Whether a SpaceRef is the library Space of the signed-in account (either its
  * personal Space, or a shared Space it has joined).
  *

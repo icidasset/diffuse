@@ -65,6 +65,12 @@ export type ResolveUriAsUrl = {
 
   /** File size in bytes when the resolver knows it. */
   size?: number;
+
+  /**
+   * Whether the URL can only return the whole file (no Range support), so a
+   * full local cache is needed for seeking.
+   */
+  cacheRequired?: boolean;
 };
 
 export type ResolveUriAsStream = {

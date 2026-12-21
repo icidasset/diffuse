@@ -5,10 +5,9 @@ import { rpc } from "~/common/worker.js";
 import { isAudioFile } from "~/components/input/common.js";
 import {
   buildFileURI,
-  buildSpaceURI,
   getATProtoSpacesOutput,
-  isOwnSpace,
   mimeType,
+  ownSpaceURI,
   parseFileURI,
   parseSourceURI,
   SCHEME,
@@ -50,7 +49,7 @@ export async function consult(uriOrScheme) {
     await out.whenRestored();
 
     const did = out.did();
-    const space = out.space() ?? (did ? buildSpaceURI(did) : null);
+    const space = out.space() ?? (did ? ownSpaceURI(did) : null);
     const available = Boolean(did) && Boolean(space) && out.ready() &&
       (source ? source.space === space : file ? file.space === space : false);
 
@@ -131,7 +130,7 @@ export async function list(cachedTracks = []) {
   const did = out.did();
   if (!did || !out.ready()) return cachedTracks;
 
-  const space = out.space() ?? buildSpaceURI(did);
+  const space = out.space() ?? ownSpaceURI(did);
 
   const requestedSpaces = new Set();
   for (const track of cachedTracks) {
@@ -222,7 +221,7 @@ export async function resolve({ uri }) {
     await out.whenRestored();
 
     const did = out.did();
-    const space = out.space() ?? (did ? buildSpaceURI(did) : null);
+    const space = out.space() ?? (did ? ownSpaceURI(did) : null);
     if (!did || !space || file.space !== space) return undefined;
 
     const record = await out.getAudioFileRecord(file.rkey, file.repo);
@@ -238,6 +237,9 @@ export async function resolve({ uri }) {
       expiresAt: resolved.expiresAt,
       mimeType: type,
       ...(typeof record.size === "number" ? { size: record.size } : {}),
+      // The PDS serves blobs without Range support, so playback needs the
+      // whole file cached locally to be seekable.
+      cacheRequired: true,
     };
   } catch {
     return undefined;
@@ -301,6 +303,7 @@ class ATProtoInput extends DiffuseElement {
    */
   sources(tracks) {
     const ownDid = getStoredDid();
+    const activeSpace = ownDid ? ownSpaceURI(ownDid) : null;
 
     /** @type {Map<string, Source>} */
     const sources = new Map();
@@ -311,10 +314,7 @@ class ATProtoInput extends DiffuseElement {
       const space = source?.space ?? file?.space;
       if (!space) continue;
 
-      const isOwn = ownDid
-        ? (isOwnSpace(space, ownDid) ||
-          Boolean(file && file.repo === ownDid))
-        : false;
+      const isOwn = Boolean(activeSpace && space === activeSpace);
       const existing = sources.get(space);
 
       if (!existing) {
@@ -330,7 +330,7 @@ class ATProtoInput extends DiffuseElement {
     }
 
     if (ownDid && sources.size === 0) {
-      const uri = buildSpaceURI(ownDid);
+      const uri = ownSpaceURI(ownDid);
       sources.set(uri, {
         label: "File manager",
         uri,

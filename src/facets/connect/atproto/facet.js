@@ -531,20 +531,18 @@ effect(() => {
                   <i class="ph-bold ph-plugs-connected"></i>
                   Disconnect library
                 </button>
-                ${spacesSelected
-                  ? nothing
-                  : html`
-                    <button
-                      class="button--brand"
-                      ?disabled="${spaceWorking ||
-                        encryption.state === "locked" ||
-                        encryption.state === "migrating"}"
-                      @click="${selectSpace}"
-                    >
-                      <i class="ph-fill ph-person"></i>
-                      Use as userdata storage
-                    </button>
-                  `}
+                ${spacesSelected ? nothing : html`
+                  <button
+                    class="button--brand"
+                    ?disabled="${spaceWorking ||
+                      encryption.state === "locked" ||
+                      encryption.state === "migrating"}"
+                    @click="${selectSpace}"
+                  >
+                    <i class="ph-fill ph-person"></i>
+                    Use as userdata storage
+                  </button>
+                `}
               </div>
               ${!spacesSelected &&
                   (encryption.state === "locked" ||
@@ -727,9 +725,7 @@ effect(() => {
                           ? "ph-bold ph-spinner animate-spin"
                           : "ph-fill ph-person"}"
                       ></i>
-                      ${spaceWorking
-                        ? "Connecting …"
-                        : "Set up library"}
+                      ${spaceWorking ? "Connecting …" : "Set up library"}
                     </button>
                   </div>
 
@@ -864,9 +860,10 @@ effect(() => {
               ? html`<div class="callout callout--danger">${spaceError}</div>`
               : nothing}
             <p>
-              This removes all ${spaceMembers.length} member${
-                spaceMembers.length === 1 ? "" : "s"
-              }. They lose access to this library, and you will have to add them
+              This removes all ${spaceMembers
+                .length} member${spaceMembers.length === 1
+                ? ""
+                : "s"}. They lose access to this library, and you will have to add them
               again and send new invite codes to share it again.
             </p>
             <p class="caption">
@@ -878,13 +875,11 @@ effect(() => {
               You will be shown a new recovery code once; you do not need the
               previous one. Save it before dismissing it.
             </p>
-            ${encryption.state === "unlocked"
-              ? nothing
-              : html`
-                <p class="caption">
-                  Unlock the library before stopping sharing.
-                </p>
-              `}
+            ${encryption.state === "unlocked" ? nothing : html`
+              <p class="caption">
+                Unlock the library before stopping sharing.
+              </p>
+            `}
           </div>
           <div class="dialog-footer">
             <button type="button" @click="${cancelStopSharing}">Cancel</button>
@@ -981,6 +976,8 @@ effect(() => {
  * The handle field is rendered separately so typing does not re-render the
  * whole page (which would also fight with the typeahead state).
  */
+const prefilledHandleInputs = new WeakSet();
+
 effect(() => {
   // Re-run when the account state changes so the field comes back after a
   // disconnect (and stays gone while connected).
@@ -995,6 +992,7 @@ effect(() => {
   const open = $open.value;
   const active = $active.value;
   const suggestions = $suggestions.value;
+  const spacesHandle = spaces.handle();
 
   litRender(
     html`
@@ -1087,6 +1085,17 @@ effect(() => {
     `,
     container,
   );
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    container.querySelector("#atmosphere-handle-input")
+  );
+  if (
+    input && spacesHandle && !input.value &&
+    !prefilledHandleInputs.has(input)
+  ) {
+    prefilledHandleInputs.add(input);
+    input.value = spacesHandle;
+  }
 });
 
 ////////////////////////////////////////////
@@ -1535,9 +1544,7 @@ async function publishNow() {
   try {
     await account.publish();
   } catch (err) {
-    $error.value = err instanceof Error
-      ? err.message
-      : "Could not publish";
+    $error.value = err instanceof Error ? err.message : "Could not publish";
   } finally {
     $working.value = false;
   }
