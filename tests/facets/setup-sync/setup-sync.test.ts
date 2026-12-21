@@ -124,11 +124,81 @@ describe("facets/setup-sync", () => {
         hasHandleInput: Boolean(
           document.querySelector("#sync-atmosphere-handle"),
         ),
+        hasInviteInput: Boolean(
+          document.querySelector("#sync-atmosphere-login-invite"),
+        ),
       };
     });
 
     expect(result.dialogOpen).toBe(true);
     expect(result.hasHandleInput).toBe(true);
+    expect(result.hasInviteInput).toBe(true);
+  });
+
+  it("suggests handles while typing in the Atmosphere dialog", async () => {
+    await using browser = await launch();
+    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+
+    const result = await readPage(page, async () => {
+      const deadline = Date.now() + 15_000;
+
+      while (
+        Date.now() < deadline &&
+        document.querySelectorAll("main .sync-item").length !== 2
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      const atmosphere = Array.from(
+        document.querySelectorAll("main .sync-item"),
+      ).find((button) => button.textContent?.includes("Atmosphere"));
+      atmosphere?.click();
+
+      let input = null;
+      while (Date.now() < deadline && !input) {
+        input = document.querySelector("#sync-atmosphere-handle");
+        if (!input) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (!(input instanceof HTMLInputElement)) return null;
+
+      const originalFetch = window.fetch;
+      window.fetch = async (url, init) => {
+        if (String(url).includes("searchActorsTypeahead")) {
+          return new Response(
+            JSON.stringify({
+              actors: [{
+                did: "did:plc:alice",
+                handle: "alice.test",
+                displayName: "Alice",
+              }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return originalFetch(url, init);
+      };
+
+      input.value = "ali";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+
+      let suggestion = null;
+      while (Date.now() < deadline && !suggestion) {
+        suggestion = document.querySelector(".handle-field__suggestion");
+        if (!suggestion) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      }
+
+      const text = suggestion?.textContent ?? "";
+      suggestion?.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+      );
+
+      return { text, value: input.value };
+    });
+
+    expect(result.text).toContain("@alice.test");
+    expect(result.value).toBe("alice.test");
   });
 
   it("marks the active output as selected", async () => {

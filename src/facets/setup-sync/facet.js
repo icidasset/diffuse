@@ -23,6 +23,7 @@ import { takeCallbackError } from "~/components/output/raw/atproto-spaces/oauth.
  * @import {DropboxOutputElement} from "@specs/components/output/bytes/dropbox/types.d.ts"
  * @import {OutputOption} from "@specs/components/configurator/output/types.d.ts"
  * @import {Track} from "~/definitions/types.d.ts"
+ * @typedef {{ did: string, handle: string, displayName?: string, avatar?: string }} HandleSuggestion
  */
 
 foundation.setup({ title: "Setup sync" });
@@ -70,10 +71,19 @@ if (!main) throw new Error("No <main> element");
 const $working = signal(/** @type {"atmosphere" | "dropbox" | null} */ (null));
 const $error = signal(/** @type {string | null} */ (null));
 const $notice = signal(/** @type {string | null} */ (null));
+const $messageService = signal(
+  /** @type {"atmosphere" | "dropbox" | null} */ (null),
+);
+const $spaces = signal(/** @type {ATProtoSpacesOutputElement | null} */ (null));
 const $atmosphereDialog = signal(false);
 const $recovery = signal(/** @type {string | null} */ (null));
 const $recoverySaved = signal(false);
 const $recoveryCopied = signal(false);
+const $joinRecoveryHidden = signal(false);
+const $joinRecoveryCopied = signal(false);
+const $suggestionsOpen = signal(false);
+const $suggestionsActive = signal(-1);
+const $suggestions = signal(/** @type {HandleSuggestion[]} */ ([]));
 
 function readPending() {
   try {
@@ -108,6 +118,204 @@ function clearPending() {
   }
 }
 
+function clearMessages() {
+  $error.value = null;
+  $notice.value = null;
+  $messageService.value = null;
+}
+
+/**
+ * @param {"atmosphere" | "dropbox"} service
+ * @param {string} message
+ */
+function setError(service, message) {
+  $notice.value = null;
+  $error.value = message;
+  $messageService.value = service;
+}
+
+/**
+ * @param {"atmosphere" | "dropbox"} service
+ * @param {string} message
+ */
+function setNotice(service, message) {
+  $error.value = null;
+  $notice.value = message;
+  $messageService.value = service;
+}
+
+////////////////////////////////////////////
+// HANDLE TYPEAHEAD
+////////////////////////////////////////////
+
+const TYPEAHEAD_URL =
+  "https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead";
+const TYPEAHEAD_DEBOUNCE_MS = 200;
+const TYPEAHEAD_MIN_LENGTH = 2;
+
+/** @type {ReturnType<typeof setTimeout> | null} */
+let searchTimer = null;
+
+/** @type {AbortController | null} */
+let searchController = null;
+
+/** @param {string} query */
+function scheduleSearch(query) {
+  if (searchTimer !== null) clearTimeout(searchTimer);
+
+  searchController?.abort();
+  searchController = null;
+
+  const q = query.trim().replace(/^@/, "");
+
+  if (q.length < TYPEAHEAD_MIN_LENGTH) {
+    $suggestions.value = [];
+    $suggestionsOpen.value = false;
+    $suggestionsActive.value = -1;
+    return;
+  }
+
+  searchTimer = setTimeout(() => void search(q), TYPEAHEAD_DEBOUNCE_MS);
+}
+
+/** @param {string} query */
+async function search(query) {
+  searchController?.abort();
+
+  const controller = new AbortController();
+  searchController = controller;
+
+  try {
+    const url = new URL(TYPEAHEAD_URL);
+    url.searchParams.set("q", query);
+    url.searchParams.set("limit", "8");
+
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    /** @type {{ actors?: Array<{ did: string, handle: string, displayName?: string, avatar?: string }> }} */
+    const data = await response.json();
+
+    if (searchController !== controller) return;
+
+    const suggestions = (data.actors ?? [])
+      .filter((actor) => typeof actor?.handle === "string")
+      .map((actor) => ({
+        did: actor.did,
+        handle: actor.handle,
+        displayName: actor.displayName,
+        avatar: actor.avatar,
+      }));
+
+    $suggestions.value = suggestions;
+    $suggestionsOpen.value = suggestions.length > 0;
+    $suggestionsActive.value = -1;
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") return;
+
+    // Search is a convenience; a failure must not block typing a handle.
+    $suggestions.value = [];
+    $suggestionsOpen.value = false;
+    $suggestionsActive.value = -1;
+  } finally {
+    if (searchController === controller) searchController = null;
+  }
+}
+
+/** @param {HandleSuggestion} suggestion */
+function selectSuggestion(suggestion) {
+  const input = /** @type {HTMLInputElement | null} */ (
+    document.querySelector("#sync-atmosphere-handle")
+  );
+
+  if (input) {
+    input.value = suggestion.handle;
+    input.focus();
+  }
+
+  $suggestions.value = [];
+  $suggestionsOpen.value = false;
+  $suggestionsActive.value = -1;
+}
+
+function closeSuggestions() {
+  if (searchTimer !== null) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+
+  searchController?.abort();
+  searchController = null;
+
+  $suggestionsOpen.value = false;
+  $suggestionsActive.value = -1;
+}
+
+/** @param {Event} e */
+function onHandleInput(e) {
+  scheduleSearch(/** @type {HTMLInputElement} */ (e.currentTarget).value);
+}
+
+function onHandleFocus() {
+  if ($suggestions.value.length > 0) $suggestionsOpen.value = true;
+}
+
+function onHandleBlur() {
+  setTimeout(() => {
+    $suggestionsOpen.value = false;
+    $suggestionsActive.value = -1;
+  }, 100);
+}
+
+/** @param {KeyboardEvent} e */
+function onHandleKeyDown(e) {
+  const suggestions = $suggestions.value;
+
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!suggestions.length) return;
+
+    e.preventDefault();
+    $suggestionsOpen.value = true;
+
+    const delta = e.key === "ArrowDown" ? 1 : -1;
+    $suggestionsActive.value = ($suggestionsActive.value + delta +
+      suggestions.length) % suggestions.length;
+    return;
+  }
+
+  if (
+    e.key === "Enter" && $suggestionsOpen.value && $suggestionsActive.value >= 0
+  ) {
+    e.preventDefault();
+    selectSuggestion(suggestions[$suggestionsActive.value]);
+    return;
+  }
+
+  if (e.key === "Escape") {
+    if (!$suggestionsOpen.value) return;
+    e.preventDefault();
+    closeSuggestions();
+  }
+}
+
+/**
+ * Wait until an unlocked library finishes migrating so writes can proceed.
+ *
+ * @param {ATProtoSpacesOutputElement} spaces
+ */
+async function waitForEncryptionSettled(spaces) {
+  const deadline = Date.now() + 60_000;
+
+  while (Date.now() < deadline) {
+    const state = spaces.encryption().state;
+    if (state === "unlocked" || state === "disabled") return;
+    if (state === "locked") throw new Error("The library is locked.");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  throw new Error("Timed out waiting for the library to unlock.");
+}
+
 ////////////////////////////////////////////
 // HELPERS
 ////////////////////////////////////////////
@@ -134,8 +342,11 @@ async function getSpacesElement() {
     );
   }
 
+  $spaces.value = spaces;
   return spaces;
 }
+
+await getSpacesElement();
 
 /**
  * @returns {Promise<{ option: OutputOption; el: DropboxOutputElement | undefined }>}
@@ -318,7 +529,10 @@ async function completeFileSyncUpload(
   });
 
   clearPending();
-  $notice.value = notice;
+  setNotice(
+    scheme === SCHEME_ATPROTO ? "atmosphere" : "dropbox",
+    notice,
+  );
 }
 
 ////////////////////////////////////////////
@@ -328,8 +542,7 @@ async function completeFileSyncUpload(
 async function selectDropbox() {
   if ($working.value) return;
 
-  $error.value = null;
-  $notice.value = null;
+  clearMessages();
   $working.value = "dropbox";
 
   try {
@@ -347,17 +560,20 @@ async function selectDropbox() {
     if (sourceUri) {
       await selectOutput(option);
       await fileManager.enterSyncMode(SCHEME_DROPBOX);
-      $notice.value =
-        "Dropbox is set up. Your userdata and audio files will sync.";
+      setNotice(
+        "dropbox",
+        "Dropbox is set up. Your userdata and audio files will sync.",
+      );
       return;
     }
 
     await startDropboxUploadAuth();
   } catch (err) {
     clearPending();
-    $error.value = err instanceof Error
-      ? err.message
-      : "Failed to set up Dropbox";
+    setError(
+      "dropbox",
+      err instanceof Error ? err.message : "Failed to set up Dropbox",
+    );
   } finally {
     $working.value = null;
   }
@@ -367,8 +583,7 @@ async function selectDropbox() {
  * @param {string} token
  */
 async function finishDropboxOutputAuth(token) {
-  $error.value = null;
-  $notice.value = null;
+  clearMessages();
   $working.value = "dropbox";
 
   try {
@@ -382,17 +597,20 @@ async function finishDropboxOutputAuth(token) {
       await selectOutput(option);
       await fileManager.enterSyncMode(SCHEME_DROPBOX);
       clearPending();
-      $notice.value =
-        "Dropbox is set up. Your userdata and audio files will sync.";
+      setNotice(
+        "dropbox",
+        "Dropbox is set up. Your userdata and audio files will sync.",
+      );
       return;
     }
 
     await startDropboxUploadAuth();
   } catch (err) {
     clearPending();
-    $error.value = err instanceof Error
-      ? err.message
-      : "Failed to connect Dropbox";
+    setError(
+      "dropbox",
+      err instanceof Error ? err.message : "Failed to connect Dropbox",
+    );
   } finally {
     $working.value = null;
   }
@@ -402,8 +620,7 @@ async function finishDropboxOutputAuth(token) {
  * @param {string} token
  */
 async function finishDropboxUploadAuth(token) {
-  $error.value = null;
-  $notice.value = null;
+  clearMessages();
   $working.value = "dropbox";
 
   try {
@@ -425,9 +642,10 @@ async function finishDropboxUploadAuth(token) {
     });
   } catch (err) {
     clearPending();
-    $error.value = err instanceof Error
-      ? err.message
-      : "Failed to set up Dropbox sync";
+    setError(
+      "dropbox",
+      err instanceof Error ? err.message : "Failed to set up Dropbox sync",
+    );
   } finally {
     $working.value = null;
   }
@@ -439,8 +657,7 @@ async function finishDropboxUploadAuth(token) {
  * @param {ATProtoSpacesOutputElement} [givenSpaces]
  */
 async function configureAtmosphere(givenSpaces) {
-  $error.value = null;
-  $notice.value = null;
+  clearMessages();
   $working.value = "atmosphere";
 
   try {
@@ -457,6 +674,14 @@ async function configureAtmosphere(givenSpaces) {
         problem?.message ??
           "Atmosphere is not ready. Check your connection and try again.",
       );
+    }
+
+    const encryptionState = spaces.encryption().state;
+    if (encryptionState === "locked") {
+      return;
+    }
+    if (encryptionState === "unlocking" || encryptionState === "migrating") {
+      await waitForEncryptionSettled(spaces);
     }
 
     const option = await waitForOutputOption(
@@ -484,9 +709,78 @@ async function configureAtmosphere(givenSpaces) {
     });
   } catch (err) {
     clearPending();
-    $error.value = err instanceof Error
-      ? err.message
-      : "Failed to set up Atmosphere";
+    setError(
+      "atmosphere",
+      err instanceof Error ? err.message : "Failed to set up Atmosphere",
+    );
+  } finally {
+    $working.value = null;
+  }
+}
+
+/**
+ * Stop syncing with Atmosphere, deselect its output and disconnect the account.
+ */
+async function deactivateAtmosphere() {
+  if ($working.value) return;
+
+  clearMessages();
+  $working.value = "atmosphere";
+
+  try {
+    const spaces = await getSpacesElement();
+    await spaces.whenRestored();
+
+    if (outputOrchestrator.selected()?.label === "Atmosphere") {
+      await outputOrchestrator.deselect();
+    }
+    if (fileManager.syncScheme() === SCHEME_ATPROTO) {
+      await fileManager.stopSyncing();
+    }
+
+    clearPending();
+    await spaces.logout();
+
+    $recovery.value = null;
+    $recoverySaved.value = false;
+    $recoveryCopied.value = false;
+    $joinRecoveryHidden.value = true;
+    $joinRecoveryCopied.value = false;
+  } catch (err) {
+    setError(
+      "atmosphere",
+      err instanceof Error ? err.message : "Could not deactivate Atmosphere",
+    );
+  } finally {
+    $working.value = null;
+  }
+}
+
+/**
+ * Stop syncing with Dropbox, deselect its output and forget its token.
+ */
+async function deactivateDropbox() {
+  if ($working.value) return;
+
+  clearMessages();
+  $working.value = "dropbox";
+
+  try {
+    if (outputOrchestrator.selected()?.label === "Dropbox") {
+      await outputOrchestrator.deselect();
+    }
+    if (fileManager.syncScheme() === SCHEME_DROPBOX) {
+      await fileManager.stopSyncing();
+    }
+
+    const { el } = await getDropboxTargets();
+    await el?.unsetRefreshToken?.();
+    clearPending();
+  } catch (err) {
+    setError(
+      "dropbox",
+      err instanceof Error ? err.message : "Could not deactivate Dropbox",
+    );
   } finally {
     $working.value = null;
   }
@@ -495,8 +789,7 @@ async function configureAtmosphere(givenSpaces) {
 async function selectAtmosphere() {
   if ($working.value) return;
 
-  $error.value = null;
-  $notice.value = null;
+  clearMessages();
   $working.value = "atmosphere";
 
   try {
@@ -511,9 +804,12 @@ async function selectAtmosphere() {
     $working.value = null;
     $atmosphereDialog.value = true;
   } catch (err) {
-    $error.value = err instanceof Error
-      ? err.message
-      : "Failed to check the Atmosphere session";
+    setError(
+      "atmosphere",
+      err instanceof Error
+        ? err.message
+        : "Failed to check the Atmosphere session",
+    );
     $working.value = null;
   }
 }
@@ -524,14 +820,18 @@ async function selectAtmosphere() {
 async function submitAtmosphereLogin(e) {
   e.preventDefault();
 
-  const input = document.querySelector("#sync-atmosphere-handle");
-  const handle = input instanceof HTMLInputElement
-    ? input.value.trim().replace(/^@/, "")
+  const handleInput = document.querySelector("#sync-atmosphere-handle");
+  const handle = handleInput instanceof HTMLInputElement
+    ? handleInput.value.trim().replace(/^@/, "")
     : "";
   if (!handle) return;
 
-  $error.value = null;
-  $notice.value = null;
+  const inviteInput = document.querySelector("#sync-atmosphere-login-invite");
+  const inviteCode = inviteInput instanceof HTMLInputElement
+    ? inviteInput.value.trim()
+    : "";
+
+  clearMessages();
   $atmosphereDialog.value = false;
   $working.value = "atmosphere";
 
@@ -540,17 +840,114 @@ async function submitAtmosphereLogin(e) {
     await spaces.whenRestored();
 
     writePending({ service: "atmosphere" });
-    await spaces.login(handle);
+    if (inviteCode) {
+      $joinRecoveryHidden.value = false;
+      await spaces.join(handle, inviteCode);
+    } else {
+      await spaces.login(handle);
+    }
   } catch (err) {
     clearPending();
     $working.value = null;
-    $error.value = err instanceof Error
-      ? err.message
-      : "Could not connect Atmosphere";
+    setError(
+      "atmosphere",
+      err instanceof Error ? err.message : "Could not connect Atmosphere",
+    );
+  }
+}
+
+/**
+ * Unlock the Atmosphere library and then continue the sync setup.
+ *
+ * @param {{ method: "passkey" | "recovery"; code?: string }} options
+ * @returns {Promise<boolean>}
+ */
+async function unlockAtmosphere(options) {
+  if ($working.value) return false;
+
+  clearMessages();
+  $working.value = "atmosphere";
+
+  try {
+    const spaces = await getSpacesElement();
+    await spaces.whenRestored();
+
+    await spaces.unlock(options);
+    await waitForEncryptionSettled(spaces);
+    await configureAtmosphere(spaces);
+    return true;
+  } catch (err) {
+    setError(
+      "atmosphere",
+      err instanceof Error ? err.message : "Could not unlock the library",
+    );
+    return false;
+  } finally {
+    if ($working.value === "atmosphere") $working.value = null;
+  }
+}
+
+async function unlockAtmosphereWithPasskey() {
+  await unlockAtmosphere({ method: "passkey" });
+}
+
+/**
+ * @param {SubmitEvent} e
+ */
+async function unlockAtmosphereWithRecovery(e) {
+  e.preventDefault();
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
+  );
+  const code = input?.value?.trim();
+  if (!code) return;
+
+  if (await unlockAtmosphere({ method: "recovery", code })) {
+    if (input) input.value = "";
+  }
+}
+
+/**
+ * @param {SubmitEvent} e
+ */
+async function joinSharedSpace(e) {
+  e.preventDefault();
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
+  );
+  const code = input?.value?.trim();
+  if (!code || $working.value) return;
+
+  clearMessages();
+  $working.value = "atmosphere";
+
+  try {
+    const spaces = await getSpacesElement();
+    await spaces.whenRestored();
+
+    const identifier = spaces.handle() ?? spaces.did();
+    if (!identifier) {
+      throw new Error("Connect your Atmosphere account first.");
+    }
+
+    writePending({ service: "atmosphere" });
+    $joinRecoveryHidden.value = false;
+    await spaces.join(identifier, code);
+  } catch (err) {
+    clearPending();
+    setError(
+      "atmosphere",
+      err instanceof Error ? err.message : "Could not join the shared library",
+    );
+  } finally {
+    $working.value = null;
   }
 }
 
 function closeAtmosphereDialog() {
+  closeSuggestions();
   $atmosphereDialog.value = false;
 }
 
@@ -565,7 +962,10 @@ async function copyRecoveryCode() {
       $recoveryCopied.value = false;
     }, 1600);
   } catch {
-    $error.value = "Could not copy the recovery code; select it manually.";
+    setError(
+      "atmosphere",
+      "Could not copy the recovery code; select it manually.",
+    );
   }
 }
 
@@ -574,6 +974,29 @@ function dismissRecoveryCode() {
   $recovery.value = null;
   $recoverySaved.value = false;
   $recoveryCopied.value = false;
+}
+
+async function copyJoinRecovery() {
+  const code = $spaces.value?.joinRecovery();
+  if (!code) return;
+
+  try {
+    await navigator.clipboard.writeText(code);
+    $joinRecoveryCopied.value = true;
+    setTimeout(() => {
+      $joinRecoveryCopied.value = false;
+    }, 1600);
+  } catch {
+    setError(
+      "atmosphere",
+      "Could not copy the recovery code; select it manually.",
+    );
+  }
+}
+
+function dismissJoinRecovery() {
+  $joinRecoveryHidden.value = true;
+  $joinRecoveryCopied.value = false;
 }
 
 /**
@@ -592,16 +1015,32 @@ effect(() => {
   const working = $working.value;
   const error = $error.value;
   const notice = $notice.value;
+  const messageService = $messageService.value;
   const recovery = $recovery.value;
   const recoverySaved = $recoverySaved.value;
   const recoveryCopied = $recoveryCopied.value;
   const selectedOutput = outputOrchestrator.selected();
   const selectedLabel = selectedOutput?.label ?? null;
-  const activeService = selectedLabel === "Atmosphere"
-    ? "atmosphere"
-    : selectedLabel === "Dropbox"
+  const spaces = $spaces.value;
+  const atmosphereDid = spaces?.did() ?? null;
+  const atmosphereHandle = spaces?.handle() ?? null;
+  const activeService = selectedLabel === "Dropbox"
     ? "dropbox"
+    : selectedLabel === "Atmosphere" || atmosphereDid
+    ? "atmosphere"
     : null;
+  const encryption = spaces?.encryption() ?? null;
+  const spaceShared = spaces?.shared() ?? false;
+  const spaceJoinRecovery = spaces?.joinRecovery() ?? null;
+  const joinRecoveryHidden = $joinRecoveryHidden.value;
+  const joinRecoveryCopied = $joinRecoveryCopied.value;
+  const atmosphereError = messageService === "atmosphere" ? error : null;
+  const atmosphereNotice = messageService === "atmosphere" ? notice : null;
+  const dropboxError = messageService === "dropbox" ? error : null;
+  const dropboxNotice = messageService === "dropbox" ? notice : null;
+  const showAtmospherePanel = Boolean(spaces && atmosphereDid) ||
+    Boolean(atmosphereError || atmosphereNotice);
+  const showDropboxPanel = Boolean(dropboxError || dropboxNotice);
 
   litRender(
     html`
@@ -625,104 +1064,302 @@ effect(() => {
 
       <div class="facet__right">
         <ul class="sync-list">
-          <li>
-            <button
-              class="sync-item ${activeService === "atmosphere"
-                ? "sync-item--active"
-                : ""}"
-              aria-pressed="${activeService === "atmosphere"
-                ? "true"
-                : "false"}"
-              ?disabled="${working !== null}"
-              @click="${selectAtmosphere}"
-            >
-              <i class="ph-fill ph-cloud-moon sync-item__icon"></i>
-              <span class="sync-item__info">
-                <span class="sync-item__name">Atmosphere</span>
-                <span class="sync-item__detail">
-                  Sync your userdata and audio files with your Atmosphere account.
-                </span>
-              </span>
-              ${working === "atmosphere"
-                ? html`
-                  <i
-                    class="ph-bold ph-spinner animate-spin sync-item__arrow sync-item__arrow--loading"></i>
-                `
-                : activeService === "atmosphere"
-                ? html`<i class="ph-fill ph-check-circle sync-item__arrow"></i>`
-                : html`<i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>`}
-            </button>
-          </li>
-          <li>
-            <button
-              class="sync-item ${activeService === "dropbox"
-                ? "sync-item--active"
-                : ""}"
-              aria-pressed="${activeService === "dropbox" ? "true" : "false"}"
-              ?disabled="${working !== null}"
-              @click="${selectDropbox}"
-            >
-              <i class="ph-fill ph-dropbox-logo sync-item__icon"></i>
-              <span class="sync-item__info">
-                <span class="sync-item__name">Dropbox</span>
-                <span class="sync-item__detail">
-                  Sync your userdata and audio files with Dropbox.
-                </span>
-              </span>
-              ${working === "dropbox"
-                ? html`
-                  <i
-                    class="ph-bold ph-spinner animate-spin sync-item__arrow sync-item__arrow--loading"></i>
-                `
-                : activeService === "dropbox"
-                ? html`<i class="ph-fill ph-check-circle sync-item__arrow"></i>`
-                : html`<i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>`}
-            </button>
-          </li>
+          ${activeService !== "dropbox"
+            ? html`
+              <li>
+                ${activeService === "atmosphere"
+                  ? html`
+                    <div
+                      class="sync-item sync-item--active"
+                      aria-pressed="true"
+                    >
+                      <i class="ph-fill ph-cloud-moon sync-item__icon"></i>
+                      <span class="sync-item__info">
+                        <span class="sync-item__name">Atmosphere</span>
+                        <span class="sync-item__detail">
+                          Sync your userdata and audio files with your Atmosphere
+                          account.
+                        </span>
+                      </span>
+                      ${working === "atmosphere"
+                        ? html`
+                          <i
+                            class="ph-bold ph-spinner animate-spin sync-item__arrow sync-item__arrow--loading"
+                          ></i>
+                        `
+                        : nothing}
+                      <button
+                        class="button--small sync-item__deactivate"
+                        type="button"
+                        ?disabled="${working !== null}"
+                        @click="${deactivateAtmosphere}"
+                      >
+                        Deactivate
+                      </button>
+                    </div>
+                  `
+                  : html`
+                    <button
+                      class="sync-item"
+                      aria-pressed="false"
+                      ?disabled="${working !== null}"
+                      @click="${selectAtmosphere}"
+                    >
+                      <i class="ph-fill ph-cloud-moon sync-item__icon"></i>
+                      <span class="sync-item__info">
+                        <span class="sync-item__name">Atmosphere</span>
+                        <span class="sync-item__detail">
+                          Sync your userdata and audio files with your Atmosphere
+                          account.
+                        </span>
+                      </span>
+                      <i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>
+                    </button>
+                  `}
+              </li>
+            `
+            : nothing}
+          ${activeService !== "atmosphere"
+            ? html`
+              <li>
+                ${activeService === "dropbox"
+                  ? html`
+                    <div
+                      class="sync-item sync-item--active"
+                      aria-pressed="true"
+                    >
+                      <i class="ph-fill ph-dropbox-logo sync-item__icon"></i>
+                      <span class="sync-item__info">
+                        <span class="sync-item__name">Dropbox</span>
+                        <span class="sync-item__detail">
+                          Sync your userdata and audio files with Dropbox.
+                        </span>
+                      </span>
+                      ${working === "dropbox"
+                        ? html`
+                          <i
+                            class="ph-bold ph-spinner animate-spin sync-item__arrow sync-item__arrow--loading"
+                          ></i>
+                        `
+                        : nothing}
+                      <button
+                        class="button--small sync-item__deactivate"
+                        type="button"
+                        ?disabled="${working !== null}"
+                        @click="${deactivateDropbox}"
+                      >
+                        Deactivate
+                      </button>
+                    </div>
+                  `
+                  : html`
+                    <button
+                      class="sync-item"
+                      aria-pressed="false"
+                      ?disabled="${working !== null}"
+                      @click="${selectDropbox}"
+                    >
+                      <i class="ph-fill ph-dropbox-logo sync-item__icon"></i>
+                      <span class="sync-item__info">
+                        <span class="sync-item__name">Dropbox</span>
+                        <span class="sync-item__detail">
+                          Sync your userdata and audio files with Dropbox.
+                        </span>
+                      </span>
+                      <i class="ph-fill ph-arrow-circle-right sync-item__arrow"></i>
+                    </button>
+                  `}
+              </li>
+            `
+            : nothing}
         </ul>
 
-        ${error
-          ? html`<div class="callout callout--danger">${error}</div>`
-          : nothing}
-        ${notice ? html`<p class="caption">${notice}</p>` : nothing}
-
-        ${recovery
+        ${showAtmospherePanel
           ? html`
-            <div class="callout recovery-callout">
-              <h3>Save your recovery code</h3>
-              <p class="caption">
-                This is the only way to read your library on a new device, or
-                after clearing this browser's data. It will not be shown again.
-              </p>
-              <pre class="recovery-code">${recovery}</pre>
-              <div class="button-row">
-                <button
-                  class="button--small"
-                  type="button"
-                  @click="${copyRecoveryCode}"
-                >
-                  <i class="ph-fill ${recoveryCopied
-                    ? "ph-check"
-                    : "ph-copy"}"></i>
-                  ${recoveryCopied ? "Copied" : "Copy"}
-                </button>
-                <button
-                  class="button--small"
-                  type="button"
-                  ?disabled="${!recoverySaved}"
-                  @click="${dismissRecoveryCode}"
-                >
-                  I saved it
-                </button>
-              </div>
-              <label class="create-form__checkbox-row">
-                <input
-                  type="checkbox"
-                  ?checked="${recoverySaved}"
-                  @change="${onRecoverySavedChange}"
-                />
-                I saved the recovery code somewhere safe
-              </label>
+            <div class="service-panel">
+              ${spaces && atmosphereDid
+                ? html`
+                  <p class="caption" style="margin: 0;">
+                    Atmosphere: <strong>${atmosphereHandle
+                      ? `@${atmosphereHandle}`
+                      : atmosphereDid}</strong>
+                  </p>
+                  ${encryption?.state === "locked"
+                    ? html`
+                      <h3>Encrypted library</h3>
+                      <p class="caption">
+                        Unlock your library to continue setup. Use your passkey
+                        or recovery code.
+                      </p>
+                      <div class="button-row">
+                        <button
+                          class="button--small"
+                          type="button"
+                          ?disabled="${working !== null}"
+                          @click="${unlockAtmosphereWithPasskey}"
+                        >
+                          <i class="ph-bold ph-fingerprint"></i>
+                          Unlock with passkey
+                        </button>
+                      </div>
+                      <form @submit="${unlockAtmosphereWithRecovery}">
+                        <label>
+                          Recovery code
+                          <input
+                            autocomplete="off"
+                            spellcheck="false"
+                            required
+                          />
+                        </label>
+                        <p class="button-row">
+                          <button
+                            class="button--small"
+                            ?disabled="${working !== null}"
+                          >
+                            <i class="ph-bold ph-key"></i>
+                            Unlock with recovery code
+                          </button>
+                        </p>
+                      </form>
+                    `
+                    : encryption?.state === "unlocking"
+                    ? html`
+                      <p class="with-icon">
+                        <i class="ph-bold ph-spinner animate-spin"></i>
+                        Unlocking with ${encryption.method}…
+                      </p>
+                    `
+                    : encryption?.state === "migrating"
+                    ? html`
+                      <p class="with-icon">
+                        <i class="ph-bold ph-spinner animate-spin"></i>
+                        Encrypting library… ${encryption.progress
+                          .done}/${encryption.progress.total}
+                      </p>
+                    `
+                    : nothing}
+                  ${!spaceShared && encryption?.state !== "unlocking" &&
+                      encryption?.state !== "migrating"
+                    ? html`
+                      <form @submit="${joinSharedSpace}">
+                        <label>
+                          <span class="caption">Join a shared library</span>
+                          <input
+                            id="sync-atmosphere-invite"
+                            autocomplete="off"
+                            spellcheck="false"
+                            required
+                          />
+                        </label>
+                        <p class="button-row">
+                          <button
+                            class="button--small"
+                            ?disabled="${working !== null}"
+                          >
+                            <i class="ph-bold ph-users-three"></i>
+                            Join shared library
+                          </button>
+                        </p>
+                      </form>
+                    `
+                    : nothing}
+                `
+                : nothing}
+              ${atmosphereError
+                ? html`
+                  <div class="callout callout--danger">${atmosphereError}</div>
+                `
+                : nothing}
+              ${atmosphereNotice
+                ? html`<p class="caption" style="margin: 0;">${atmosphereNotice}</p>`
+                : nothing}
+              ${recovery
+                ? html`
+                  <div class="callout recovery-callout">
+                    <h3>Save your recovery code</h3>
+                    <p class="caption">
+                      This is the only way to read your library on a new device,
+                      or after clearing this browser's data. It will not be
+                      shown again.
+                    </p>
+                    <pre class="recovery-code">${recovery}</pre>
+                    <div class="button-row">
+                      <button
+                        class="button--small"
+                        type="button"
+                        @click="${copyRecoveryCode}"
+                      >
+                        <i class="ph-fill ${recoveryCopied
+                          ? "ph-check"
+                          : "ph-copy"}"></i>
+                        ${recoveryCopied ? "Copied" : "Copy"}
+                      </button>
+                      <button
+                        class="button--small"
+                        type="button"
+                        ?disabled="${!recoverySaved}"
+                        @click="${dismissRecoveryCode}"
+                      >
+                        I saved it
+                      </button>
+                    </div>
+                    <label class="create-form__checkbox-row">
+                      <input
+                        type="checkbox"
+                        ?checked="${recoverySaved}"
+                        @change="${onRecoverySavedChange}"
+                      />
+                      I saved the recovery code somewhere safe
+                    </label>
+                  </div>
+                `
+                : nothing}
+              ${spaceJoinRecovery && !joinRecoveryHidden
+                ? html`
+                  <div class="callout recovery-callout">
+                    <h3>Save your shared-library recovery code</h3>
+                    <p class="caption">
+                      This recovers your access to the shared library on a new
+                      device. It will not be shown again.
+                    </p>
+                    <pre class="recovery-code">${spaceJoinRecovery}</pre>
+                    <div class="button-row">
+                      <button
+                        class="button--small"
+                        type="button"
+                        @click="${copyJoinRecovery}"
+                      >
+                        <i class="ph-fill ${joinRecoveryCopied
+                          ? "ph-check"
+                          : "ph-copy"}"></i>
+                        ${joinRecoveryCopied ? "Copied" : "Copy"}
+                      </button>
+                      <button
+                        class="button--small"
+                        type="button"
+                        @click="${dismissJoinRecovery}"
+                      >
+                        I saved it
+                      </button>
+                    </div>
+                  </div>
+                `
+                : nothing}
+            </div>
+          `
+          : nothing}
+
+        ${showDropboxPanel
+          ? html`
+            <div class="service-panel">
+              ${dropboxError
+                ? html`
+                  <div class="callout callout--danger">${dropboxError}</div>
+                `
+                : nothing}
+              ${dropboxNotice
+                ? html`<p class="caption" style="margin: 0;">${dropboxNotice}</p>`
+                : nothing}
             </div>
           `
           : nothing}
@@ -740,18 +1377,19 @@ effect(() => {
           class="dialog-body"
           @submit="${submitAtmosphereLogin}"
         >
+          <div id="sync-atmosphere-handle-field"></div>
           <label>
-            Handle
+            <span class="caption">Invite code (optional)</span>
             <input
-              id="sync-atmosphere-handle"
-              placeholder="you.bsky.social"
-              autocomplete="username"
+              id="sync-atmosphere-login-invite"
+              autocomplete="off"
               spellcheck="false"
-              required
             />
           </label>
           <p class="caption">
-            You'll be redirected to your Atmosphere account to authorize Diffuse.
+            You'll be redirected to your Atmosphere account to authorize
+            Diffuse. Leave the invite code empty to set up your own library, or
+            enter one to join a shared library.
           </p>
         </form>
         <div class="dialog-footer">
@@ -782,6 +1420,104 @@ effect(() => {
   else if (!open && dialog.open) dialog.close();
 });
 
+/**
+ * The handle field is rendered separately so typing does not re-render the
+ * whole page (which would also fight with the typeahead state).
+ */
+effect(() => {
+  $atmosphereDialog.value;
+
+  const container = /** @type {HTMLElement | null} */ (
+    document.querySelector("#sync-atmosphere-handle-field")
+  );
+  if (!container) return;
+
+  const open = $suggestionsOpen.value;
+  const active = $suggestionsActive.value;
+  const suggestions = $suggestions.value;
+
+  litRender(
+    html`
+      <label class="handle-field">
+        Handle
+        <span class="handle-field__input">
+          <input
+            id="sync-atmosphere-handle"
+            placeholder="you.bsky.social"
+            autocomplete="username"
+            spellcheck="false"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="${open}"
+            aria-controls="sync-atmosphere-handle-suggestions"
+            aria-activedescendant="${active >= 0
+              ? `sync-atmosphere-handle-option-${active}`
+              : nothing}"
+            @input="${onHandleInput}"
+            @keydown="${onHandleKeyDown}"
+            @focus="${onHandleFocus}"
+            @blur="${onHandleBlur}"
+            required
+          />
+          ${open
+            ? html`
+              <ul
+                id="sync-atmosphere-handle-suggestions"
+                class="handle-field__suggestions"
+                role="listbox"
+              >
+                ${suggestions.map((suggestion, index) =>
+                  html`
+                    <li
+                      id="sync-atmosphere-handle-option-${index}"
+                      class="handle-field__suggestion ${index === active
+                        ? "is-active"
+                        : ""}"
+                      role="option"
+                      aria-selected="${index === active}"
+                      @mousedown="${(/** @type {MouseEvent} */ e) => {
+                        e.preventDefault();
+                        selectSuggestion(suggestion);
+                      }}"
+                    >
+                      <span class="handle-field__avatar">
+                        <i class="ph-bold ph-user"></i>
+                        ${suggestion.avatar
+                          ? html`
+                            <img
+                              src="${suggestion.avatar}"
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          `
+                          : nothing}
+                      </span>
+                      <span class="handle-field__info">
+                        <span class="handle-field__handle">
+                          @${suggestion.handle}
+                        </span>
+                        ${suggestion.displayName
+                          ? html`
+                            <span class="handle-field__name">
+                              ${suggestion.displayName}
+                            </span>
+                          `
+                          : nothing}
+                      </span>
+                    </li>
+                  `
+                )}
+              </ul>
+            `
+            : nothing}
+        </span>
+      </label>
+    `,
+    container,
+  );
+});
+
 ////////////////////////////////////////////
 // OAUTH CALLBACKS & PENDING SETUP
 ////////////////////////////////////////////
@@ -801,18 +1537,24 @@ async function handlePending() {
   if (callbackError) {
     clearPending();
     if (callbackError.error === "access_denied") {
-      $notice.value = "Atmosphere connection was cancelled.";
+      setNotice("atmosphere", "Atmosphere connection was cancelled.");
     } else {
-      $error.value = `Atmosphere connection failed: ${
-        callbackError.description ?? callbackError.error
-      }`;
+      setError(
+        "atmosphere",
+        `Atmosphere connection failed: ${
+          callbackError.description ?? callbackError.error
+        }`,
+      );
     }
     return;
   }
 
   if (dropboxError) {
     clearPending();
-    $error.value = "Dropbox authorization failed. Please try again.";
+    setError(
+      "dropbox",
+      "Dropbox authorization failed. Please try again.",
+    );
     return;
   }
 
