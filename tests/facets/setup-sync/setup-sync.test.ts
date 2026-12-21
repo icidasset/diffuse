@@ -229,9 +229,12 @@ describe("facets/setup-sync", () => {
     const active = await readPage(page, async () => {
       const deadline = Date.now() + 15_000;
 
+      const panelText = () =>
+        document.querySelector("main .service-panel")?.textContent ?? "";
       const ready = () =>
         Boolean(document.querySelector("main .sync-item--active")) &&
-        !document.querySelector("#diffuse-loader");
+        !document.querySelector("#diffuse-loader") &&
+        panelText().includes("not signed in");
 
       while (Date.now() < deadline && !ready()) {
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -242,12 +245,14 @@ describe("facets/setup-sync", () => {
         rendered: ready(),
         text: item?.textContent ?? "",
         pressed: item?.getAttribute("aria-pressed"),
+        panel: panelText(),
       };
     });
 
     expect(active.rendered).toBe(true);
     expect(active.text).toContain("Atmosphere");
     expect(active.pressed).toBe("true");
+    expect(active.panel).toContain("Connect Atmosphere");
   });
 
   it("renders the sync data choice page", async () => {

@@ -81,6 +81,7 @@ const $messageService = signal(
   /** @type {"atmosphere" | "dropbox" | null} */ (null),
 );
 const $spaces = signal(/** @type {ATProtoSpacesOutputElement | null} */ (null));
+const $spacesRestored = signal(false);
 const $atmosphereDialog = signal(false);
 const $recovery = signal(/** @type {string | null} */ (null));
 const $recoverySaved = signal(false);
@@ -357,7 +358,10 @@ async function getSpacesElement() {
   return spaces;
 }
 
-await getSpacesElement();
+const initialSpaces = await getSpacesElement();
+void initialSpaces.whenRestored().then(() => {
+  $spacesRestored.value = true;
+});
 
 /**
  * @returns {Promise<ATProtoSpacesOutputElement>}
@@ -1203,6 +1207,7 @@ effect(() => {
   const selectedOutput = outputOrchestrator.selected();
   const selectedLabel = selectedOutput?.label ?? null;
   const spaces = $spaces.value;
+  const spacesRestored = $spacesRestored.value;
   const atmosphereDid = spaces?.did() ?? null;
   const atmosphereHandle = spaces?.handle() ?? null;
   const activeService = selectedLabel === "Dropbox"
@@ -1233,7 +1238,9 @@ effect(() => {
   const dropboxError = messageService === "dropbox" ? error : null;
   const dropboxNotice = messageService === "dropbox" ? notice : null;
   const showAtmospherePanel = Boolean(spaces && atmosphereDid) ||
-    Boolean(atmosphereError || atmosphereNotice);
+    Boolean(atmosphereError || atmosphereNotice) ||
+    Boolean(spaceError) ||
+    (Boolean(spaces) && activeService === "atmosphere");
   const showDropboxPanel = Boolean(dropboxError || dropboxNotice);
 
   litRender(
@@ -1652,6 +1659,36 @@ effect(() => {
                       </div>
                     `
                     : nothing}
+                `
+                : spaces
+                ? html`
+                  ${!spacesRestored
+                    ? html`
+                      <p class="with-icon" style="margin: 0;">
+                        <i class="ph-bold ph-spinner animate-spin"></i>
+                        Restoring Atmosphere session…
+                      </p>
+                    `
+                    : spaceError
+                    ? html`
+                      <div class="callout callout--danger">${spaceError}</div>
+                    `
+                    : html`
+                      <p class="caption" style="margin: 0;">
+                        Atmosphere is selected, but this device is not signed in.
+                      </p>
+                    `}
+                  <div class="button-row">
+                    <button
+                      class="button--small"
+                      type="button"
+                      ?disabled="${working !== null || !spacesRestored}"
+                      @click="${selectAtmosphere}"
+                    >
+                      <i class="ph-bold ph-plugs-connected"></i>
+                      ${spaceError ? "Sign in again" : "Connect Atmosphere"}
+                    </button>
+                  </div>
                 `
                 : nothing}
               ${atmosphereError

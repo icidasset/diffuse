@@ -699,6 +699,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
       await this.whenConnected();
 
       try {
+        const storedDid = getStoredDid();
         const result = await restoreOrFinalize();
         const session = result.session;
 
@@ -762,6 +763,17 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
           }
         } else {
           this.#resetSession();
+
+          // A stored DID that could not be restored means the refresh token
+          // was rejected and cleared by restoreOrFinalize(); surface that as
+          // an expired session instead of silently looking signed out.
+          if (storedDid) {
+            this.#problem.value = {
+              kind: "auth",
+              message:
+                "Your AT Protocol session expired. Sign in again to resume syncing.",
+            };
+          }
         }
       } catch (err) {
         if (this.#isSessionError(err)) {
