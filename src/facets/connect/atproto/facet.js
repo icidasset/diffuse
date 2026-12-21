@@ -15,6 +15,10 @@ import {
 import {
   NAME as ATPROTO_SPACES_SYNC_NAME,
 } from "~/components/transformer/output/raw/atproto-spaces-sync/element.js";
+import { ownSpaceURI } from "~/components/output/raw/atproto-spaces/files.js";
+import {
+  isAudioFileSuppressionKey,
+} from "~/components/output/raw/atproto-spaces/hidden.js";
 import {
   takeCallbackError,
 } from "~/components/output/raw/atproto-spaces/oauth.js";
@@ -717,7 +721,7 @@ effect(() => {
                             class="button--plain button--icon"
                             aria-label="Restore"
                             ?disabled="${spaceWorking}"
-                            @click="${() => restoreHidden(item.rkey)}"
+                            @click="${() => restoreHidden(item)}"
                           >
                             <i class="ph-bold ph-arrow-counter-clockwise"></i>
                           </button>
@@ -1454,10 +1458,10 @@ async function leaveShared() {
   });
 }
 
-/** @param {string} rkey */
-async function restoreHidden(rkey) {
+/** @param {{ rkey: string; key: string }} item */
+async function restoreHidden(item) {
   await withSpaceAction(async () => {
-    await spaces.unhide(rkey);
+    await spaces.unhide(item.rkey);
     $spaceNotice.value = "Item restored.";
 
     // The local-first wrapper keeps a copy of the merged view. Reload it so
@@ -1470,6 +1474,15 @@ async function restoreHidden(rkey) {
         selected.playlistItems.reload?.(),
         selected.tracks.reload?.(),
       ]);
+
+      if (isAudioFileSuppressionKey(item.key)) {
+        const fileManager = await foundation.orchestrator.fileManager();
+        await customElements.whenDefined(fileManager.localName);
+
+        const did = spaces.did();
+        const sourceUri = spaces.space() ?? (did ? ownSpaceURI(did) : null);
+        if (sourceUri) await fileManager.refreshSource(sourceUri);
+      }
     }
   });
 }

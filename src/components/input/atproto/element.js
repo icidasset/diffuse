@@ -158,7 +158,11 @@ export async function list(cachedTracks = []) {
   const tracks = files
     .filter((file) => isAudioFile(file.name))
     .map((file) => {
-      const uri = buildFileURI({ space, repo: did, rkey: file.rkey });
+      const uri = buildFileURI({
+        space,
+        repo: file.repo ?? did,
+        rkey: file.rkey,
+      });
       const previous = cachedByUri.get(uri);
 
       /** @type {Track} */
@@ -177,12 +181,10 @@ export async function list(cachedTracks = []) {
   const otherTracks = cachedTracks.filter((track) => {
     if (listedUris.has(track.uri)) return false;
 
+    // Listing covers every writer repo in a shared library, so cached files
+    // from this space that were not listed are gone.
     const file = parseFileURI(track.uri);
-    if (file && file.space === space) {
-      // Keep files from other space members; this device only lists and
-      // replaces its own repo's files.
-      return file.repo !== did;
-    }
+    if (file && file.space === space) return false;
 
     const source = parseSourceURI(track.uri);
     if (source && source.space === space) return false;

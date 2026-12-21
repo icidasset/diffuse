@@ -847,11 +847,15 @@ The input/source URI uses the official SpaceRef format:
 at:space/<spaceDid>/<spaceType>/<skey>
 ```
 
-In a shared library, members can resolve each other's audio files: the input
-passes the record's repo into the output element, which reads the metadata
-record from that member's repo through the Space reader (space credential) and
-signs headers for that member's repo. The proxy requests the blob from that
-member's PDS.
+In a shared library, `listAudioFiles` reads every writer's repo through the
+Space reader and tags each record with its owning `repo`, so members see each
+other's uploads. Members can resolve each other's audio files: the input passes
+the record's repo into the output element, which reads the metadata record from
+that member's repo through the Space reader (space credential) and signs
+headers for that member's repo. The proxy requests the blob from that member's
+PDS. Deleting another member's file hides it from this account's view with a
+suppression record keyed like its track entry (see [Deleting records you don't
+own](#deleting-records-you-dont-own)); restoring it re-lists the source.
 
 ### Settings and scrobbler sessions
 
@@ -1371,7 +1375,9 @@ inside the space:
 ```
 
 - Keyed by the item's stable identity: the namespaced `id` for records and
-  playlist items, and `uri` plus repo for tracks. The record key is a hash of
+  playlist items, `uri` plus repo for tracks, and `repo` plus rkey for audio
+  files. Track entries whose URI points at an audio file use the audio-file
+  key, so hiding a file also hides its track view. The record key is a hash of
   that key, so hiding the same item twice updates one record.
 - Merged reads drop foreign items whose key is suppressed. Own records are never
   suppressed.

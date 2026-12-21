@@ -16,6 +16,8 @@ describe("components/upload/atproto actions", () => {
 
       const did = "did:plc:test";
       const space = `at:space/${did}/sh.diffuse.output.library/self`;
+      const foreignUri =
+        `${space}/did:plc:other/sh.diffuse.output.audioFile/foreign-rkey`;
       localStorage.setItem("diffuse/output/raw/atproto-spaces/did", did);
 
       const element = document.createElement(spaces.NAME);
@@ -42,16 +44,18 @@ describe("components/upload/atproto actions", () => {
         records.set(rkey, record);
         return record;
       };
-      element.listAudioFiles = async () => [...records.values()];
       const foreignRecord = {
         rkey: "foreign-rkey",
+        repo: "did:plc:other",
         name: "Foreign.mp3",
         mimeType: "audio/mpeg",
         cid: "foreign-cid",
         size: 3,
       };
+      element.listAudioFiles = async () => [...records.values(), foreignRecord];
       const recordCalls = [];
       const urlCalls = [];
+      const deleteCalls = [];
       element.getAudioFileRecord = async (rkey, repo) => {
         recordCalls.push({ rkey, repo });
         if (rkey === foreignRecord.rkey) return foreignRecord;
@@ -66,7 +70,8 @@ describe("components/upload/atproto actions", () => {
           expiresAt: 123,
         };
       };
-      element.deleteAudioFile = async (rkey) => {
+      element.deleteAudioFile = async (rkey, repo) => {
+        deleteCalls.push({ rkey, repo });
         records.delete(rkey);
       };
 
@@ -92,8 +97,6 @@ describe("components/upload/atproto actions", () => {
         tracks: listed,
       });
 
-      const foreignUri =
-        `${space}/did:plc:other/sh.diffuse.output.audioFile/foreign-rkey`;
       const foreignConsult = await input.consult(foreignUri);
       const foreignResolved = await input.resolve({ uri: foreignUri });
       const foreignListed = await input.list([
@@ -105,6 +108,7 @@ describe("components/upload/atproto actions", () => {
         },
       ]);
 
+      await upload.delete(foreignUri);
       await upload.delete(fileUri);
 
       return {
@@ -112,6 +116,7 @@ describe("components/upload/atproto actions", () => {
         fileUri,
         consult,
         listedCount: listed.filter((track) => !track.kind).length,
+        foreignListedUri: listed.some((track) => track.uri === foreignUri),
         resolvedUrl: Boolean(resolved?.url),
         sources,
         detachedCount: detached.length,
@@ -122,6 +127,7 @@ describe("components/upload/atproto actions", () => {
         ),
         recordCalls,
         urlCalls,
+        deleteCalls,
         recordsLeft: records.size,
       };
     });
@@ -133,7 +139,8 @@ describe("components/upload/atproto actions", () => {
       "at:space/did:plc:test/sh.diffuse.output.library/self/did:plc:test/sh.diffuse.output.audioFile/rkey-1",
     );
     expect(result.consult).toEqual({ supported: true, consult: "yes" });
-    expect(result.listedCount).toBe(1);
+    expect(result.listedCount).toBe(2);
+    expect(result.foreignListedUri).toBe(true);
     expect(result.resolvedUrl).toBe(true);
     expect(result.sources).toEqual([
       {
@@ -142,7 +149,7 @@ describe("components/upload/atproto actions", () => {
         canSync: true,
       },
     ]);
-    expect(result.detachedCount).toBe(1);
+    expect(result.detachedCount).toBe(2);
     expect(result.foreignConsult).toEqual({ supported: true, consult: "yes" });
     expect(result.foreignResolvedUrl).toBe(true);
     expect(result.foreignPreserved).toBe(true);
@@ -150,9 +157,17 @@ describe("components/upload/atproto actions", () => {
       rkey: "foreign-rkey",
       repo: "did:plc:other",
     });
+    expect(result.deleteCalls).toContainEqual({
+      rkey: "foreign-rkey",
+      repo: "did:plc:other",
+    });
     expect(result.urlCalls).toContainEqual({
       cid: "foreign-cid",
       repo: "did:plc:other",
+    });
+    expect(result.deleteCalls).toContainEqual({
+      rkey: "rkey-1",
+      repo: "did:plc:test",
     });
     expect(result.recordsLeft).toBe(0);
   });

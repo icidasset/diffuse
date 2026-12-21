@@ -10,7 +10,13 @@ import {
   parseURI as parseDropboxURI,
 } from "~/components/input/dropbox/common.js";
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
-import { SCHEME as SCHEME_ATPROTO } from "~/components/output/raw/atproto-spaces/files.js";
+import {
+  ownSpaceURI,
+  SCHEME as SCHEME_ATPROTO,
+} from "~/components/output/raw/atproto-spaces/files.js";
+import {
+  isAudioFileSuppressionKey,
+} from "~/components/output/raw/atproto-spaces/hidden.js";
 import {
   UPLOAD_DIRECTORY,
 } from "~/components/orchestrator/file-manager/common.js";
@@ -1080,11 +1086,11 @@ async function leaveAtmosphereShared() {
   });
 }
 
-/** @param {string} rkey */
-async function restoreHidden(rkey) {
+/** @param {{ rkey: string; key: string }} item */
+async function restoreHidden(item) {
   await withSpaceAction(async () => {
     const spaces = await activeSpaces();
-    await spaces.unhide(rkey);
+    await spaces.unhide(item.rkey);
     setNotice("atmosphere", "Item restored.");
 
     const selected = outputOrchestrator.selected();
@@ -1095,6 +1101,12 @@ async function restoreHidden(rkey) {
         selected.playlistItems.reload?.(),
         selected.tracks.reload?.(),
       ]);
+
+      if (isAudioFileSuppressionKey(item.key)) {
+        const did = spaces.did();
+        const sourceUri = spaces.space() ?? (did ? ownSpaceURI(did) : null);
+        if (sourceUri) await fileManager.refreshSource(sourceUri);
+      }
     }
   });
 }
@@ -1608,7 +1620,7 @@ effect(() => {
                                     class="button--plain button--icon"
                                     aria-label="Restore"
                                     ?disabled="${spaceBusy}"
-                                    @click="${() => restoreHidden(item.rkey)}"
+                                    @click="${() => restoreHidden(item)}"
                                   >
                                     <i class="ph-bold ph-arrow-counter-clockwise"></i>
                                   </button>

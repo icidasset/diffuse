@@ -115,17 +115,13 @@ export async function deleteFn(uri) {
 
   const out = await getATProtoSpacesOutput();
   await out.whenRestored();
-  const { did, space } = activeSpace(out);
-
-  if (file.repo !== did) {
-    throw new Error("This file belongs to a different Atmosphere account.");
-  }
+  const { space } = activeSpace(out);
 
   if (file.space !== space) {
     throw new Error("This file belongs to a different Atmosphere Space.");
   }
 
-  await out.deleteAudioFile(file.rkey);
+  await out.deleteAudioFile(file.rkey, file.repo);
 }
 
 /**

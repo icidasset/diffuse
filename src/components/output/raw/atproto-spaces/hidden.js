@@ -12,6 +12,9 @@
  *
  * - records (facets, collaborations): `repo|collection|rkey`
  * - tracks: `repo|collection|uri:<track uri>`
+ * - audio files: `repo|sh.diffuse.output.audioFile|rkey:<rkey>`; track
+ *   entries pointing at an audio file resolve to the same key so hiding a file
+ *   also hides its track view
  * - playlist items: `repo|collection|id:<item id>`
  *
  * The record key is a hash of that key, so hiding the same item twice updates
@@ -21,15 +24,17 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8 } from "iso-base/utf8";
 
-import { COLLECTIONS } from "./constants.js";
+import { AUDIO_FILE_COLLECTION, COLLECTIONS } from "./constants.js";
 import { base32Encode } from "./crypto.js";
+import { parseFileURI } from "./files.js";
 
 /**
  * The stable identity of a foreign item, or `null` when it cannot be derived.
  *
  * Records and playlist items key on their `id`, which is namespaced with the
  * author's repo when merged (so it survives an app that drops the `$repo` tag).
- * Tracks key on `uri` plus the repo, because two members may add the same track.
+ * Tracks key on `uri` plus the repo, because two members may add the same track;
+ * track entries pointing at an audio file share the audio file's key.
  *
  * @param {string} name Collection name.
  * @param {any} value Record or bundle item, carrying `$repo` when foreign.
@@ -48,17 +53,47 @@ import { base32Encode } from "./crypto.js";
 export function suppressionKey(name, value) {
   if (name === "tracks") {
     const repo = value?.$repo;
-    return typeof repo === "string" && typeof value.uri === "string"
-      ? `${repo}|${COLLECTIONS.tracks}|uri:${value.uri}`
-      : null;
+    const uri = value?.uri;
+    if (typeof repo !== "string" || typeof uri !== "string") return null;
+
+    const file = parseFileURI(uri);
+    if (file && file.repo === repo) {
+      return audioFileSuppressionKey(repo, file.rkey);
+    }
+
+    return `${repo}|${COLLECTIONS.tracks}|uri:${uri}`;
   }
 
   const id = value?.id;
   return typeof id === "string"
-    ? `${COLLECTIONS[
-      /** @type {keyof typeof COLLECTIONS} */ (name)
-    ]}|id:${id}`
+    ? `${
+      COLLECTIONS[
+        /** @type {keyof typeof COLLECTIONS} */ (name)
+      ]
+    }|id:${id}`
     : null;
+}
+
+/**
+ * Stable identity of an audio file owned by a space member.
+ *
+ * @param {string} repo
+ * @param {string} rkey
+ * @returns {string}
+ */
+export function audioFileSuppressionKey(repo, rkey) {
+  return `${repo}|${AUDIO_FILE_COLLECTION}|rkey:${rkey}`;
+}
+
+/**
+ * Whether a suppression key identifies an audio file.
+ *
+ * @param {string} key
+ * @returns {boolean}
+ */
+export function isAudioFileSuppressionKey(key) {
+  return typeof key === "string" &&
+    key.includes(`|${AUDIO_FILE_COLLECTION}|rkey:`);
 }
 
 /**

@@ -102,6 +102,8 @@ export type ATProtoAudioFileRecord =
   & {
     rkey: string;
     cid: string;
+    /** DID of the repo that owns the record in a shared library. */
+    repo?: string;
   };
 
 /**
@@ -196,7 +198,10 @@ export type ATProtoSpacesOutputElement = OutputElement & {
    */
   uploadAudioFile(file: File): Promise<ATProtoAudioFileRecord>;
 
-  /** List the audio-file records in the library Space. */
+  /**
+   * List the audio-file records in the library Space. In a shared library,
+   * lists every writer's repo and sets each record's `repo`.
+   */
   listAudioFiles(): Promise<ATProtoAudioFileRecord[]>;
 
   /**
@@ -219,8 +224,12 @@ export type ATProtoSpacesOutputElement = OutputElement & {
     size?: number,
   ): Promise<{ url: string; expiresAt: number }>;
 
-  /** Delete an audio-file metadata record. */
-  deleteAudioFile(rkey: string): Promise<void>;
+  /**
+   * Delete an audio-file metadata record. Pass `repo` to delete another
+   * member's file in a shared library, which hides it from this account's view
+   * instead (only the author can delete the record).
+   */
+  deleteAudioFile(rkey: string, repo?: string): Promise<void>;
 
   /** Turn the account's own library into a shared memberspace. */
   enableSharing(): Promise<{ recoveryCode?: string }>;

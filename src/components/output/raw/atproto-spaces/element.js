@@ -90,7 +90,13 @@ import {
   wrapEpochForInvite,
 } from "./epochs.js";
 import { createSpaceReader } from "./reader.js";
-import { suppressionKey, suppressionLabel, suppressionRkey } from "./hidden.js";
+import {
+  audioFileSuppressionKey,
+  isAudioFileSuppressionKey,
+  suppressionKey,
+  suppressionLabel,
+  suppressionRkey,
+} from "./hidden.js";
 
 /**
  * @import {OutputElement, OutputManager, OutputProblem} from "@specs/components/output/types.d.ts"
@@ -497,24 +503,54 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   /**
    * List the audio-file records in the library Space.
    *
+   * In a shared library, reads every writer's repo and tags each record with
+   * the repo that owns it.
+   *
    * @returns {Promise<ATProtoAudioFileRecord[]>}
    */
   async listAudioFiles() {
     const ready = await this.#ensureReady();
-    const entries = await this.#listRecords(
-      ready.rpc,
-      ready.space,
-      ready.did,
-      AUDIO_FILE_COLLECTION,
-    );
+    await this.#ensureHidden();
+
+    /** @type {string[]} */
+    let repos;
+    /** @type {(repo: string) => Promise<any[]>} */
+    let listEntries;
+
+    if (this.#isMultiRepo()) {
+      const writers = await this.#writerDids();
+      const reader = this.#ensureReader(ready.space);
+      repos = writers;
+      listEntries = (repo) => reader.listRecords(repo, AUDIO_FILE_COLLECTION);
+    } else {
+      repos = [ready.did];
+      listEntries = () =>
+        this.#listRecords(
+          ready.rpc,
+          ready.space,
+          ready.did,
+          AUDIO_FILE_COLLECTION,
+        );
+    }
 
     /** @type {ATProtoAudioFileRecord[]} */
     const files = [];
 
-    for (const entry of entries) {
-      if (!entry || typeof entry.rkey !== "string") continue;
-      const record = this.#audioFileRecord(entry.rkey, entry.value);
-      if (record) files.push(record);
+    for (const repo of repos) {
+      const entries = await listEntries(repo);
+
+      for (const entry of entries) {
+        if (!entry || typeof entry.rkey !== "string") continue;
+        if (
+          repo !== ready.did &&
+          this.#hiddenKeys.has(audioFileSuppressionKey(repo, entry.rkey))
+        ) {
+          continue;
+        }
+
+        const record = this.#audioFileRecord(entry.rkey, entry.value);
+        if (record) files.push({ ...record, repo });
+      }
     }
 
     return files;
@@ -552,6 +588,11 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     } else {
       if (!this.#isMultiRepo()) {
         throw new Error("This file belongs to a different library space.");
+      }
+
+      await this.#ensureHidden();
+      if (this.#hiddenKeys.has(audioFileSuppressionKey(targetRepo, rkey))) {
+        throw new Error(`Audio file record not found: ${rkey}`);
       }
 
       const reader = this.#ensureReader(ready.space);
@@ -602,11 +643,45 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   /**
    * Delete an audio-file metadata record from the library Space.
    *
+   * When the file belongs to another member's repo in a shared library, hides
+   * it from this account's view instead: only the author can delete the
+   * record.
+   *
    * @param {string} rkey
+   * @param {string} [repo]
    * @returns {Promise<void>}
    */
-  async deleteAudioFile(rkey) {
+  async deleteAudioFile(rkey, repo) {
     const ready = await this.#ensureReady();
+    const targetRepo = repo ?? ready.did;
+
+    if (targetRepo !== ready.did) {
+      if (!this.#isMultiRepo()) {
+        throw new Error("This file belongs to a different Atmosphere account.");
+      }
+
+      await this.#ensureHidden();
+
+      const key = audioFileSuppressionKey(targetRepo, rkey);
+      if (this.#hiddenKeys.has(key)) return;
+
+      let label = rkey;
+      try {
+        const record = await this.getAudioFileRecord(rkey, targetRepo);
+        if (record.name) label = record.name;
+      } catch {
+        // The record may already be gone; keep the suppression label generic.
+      }
+
+      await this.#hideKey(key, {
+        collection: AUDIO_FILE_COLLECTION,
+        repo: targetRepo,
+        rkey,
+        label,
+      });
+      return;
+    }
+
     await this.#deleteRecord(
       ready.rpc,
       ready.space,
@@ -4044,7 +4119,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
 
     for (const value of values) {
       const key = suppressionKey(name, value);
-      if (key) desired.add(key);
+      if (key && !isAudioFileSuppressionKey(key)) desired.add(key);
     }
 
     for (const key of desired) {
@@ -4052,6 +4127,7 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
     }
 
     for (const [key, meta] of seen) {
+      if (isAudioFileSuppressionKey(key)) continue;
       if (desired.has(key)) continue;
       if (this.#hiddenKeys.has(key)) continue;
       await this.#hideKey(key, meta);

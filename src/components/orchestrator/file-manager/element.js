@@ -413,7 +413,10 @@ class FileManagerOrchestrator extends DiffuseElement {
       // Re-list from the cloud and save the result. Pass the unfiltered tracks
       // so the input still knows about the source (placeholder) while the
       // deleted track is gone from the cloud.
-      const listed = await this.#listSource(uri, tracks);
+      const sourceTrack = tracks.find((t) =>
+        t.kind === "placeholder" && belongsToSource(uri, t.uri)
+      );
+      const listed = await this.#listSource(sourceTrack?.uri ?? uri, tracks);
       await output.tracks.save(listed);
 
       this.#clearPendingRemoval(uri);
