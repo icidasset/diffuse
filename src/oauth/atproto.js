@@ -2,7 +2,7 @@ import { configureOAuth } from "@atcute/oauth-browser-client";
 import { withOAuthContext } from "~/oauth/lock.js";
 import { isInvalidTokenResponse } from "~/oauth/response.js";
 
-import metadata from "~/components/output/raw/atproto-passkey/oauth-client-metadata.json" with {
+import metadata from "~/components/supplement/atproto-publish/oauth-client-metadata.json" with {
   type: "json",
 };
 
@@ -29,7 +29,7 @@ export { OAuthUserAgent, TokenRefreshError };
  * @import {Session} from "@atcute/oauth-browser-client"
  */
 
-const STORAGE_KEY = "diffuse/output/raw/atproto-passkey/did";
+const STORAGE_KEY = "diffuse/supplement/atproto-publish/did";
 
 /**
  * The full client scope: writing the Diffuse publish collections and uploading
@@ -41,9 +41,9 @@ export const PUBLISH_SCOPE = metadata.scope;
 /** Connect and identify an account without any PDS resource write access. */
 export const IDENTITY_SCOPE = "atproto";
 
-const STORAGE_NAME = "diffuse/output/raw/atproto-passkey/atcute/oauth";
-const CLIENT_KEY = "diffuse/output/raw/atproto-passkey";
-const OWNER = "diffuse/output/raw/atproto-passkey";
+const STORAGE_NAME = "diffuse/supplement/atproto-publish/atcute/oauth";
+const CLIENT_KEY = "diffuse/supplement/atproto-publish";
+const OWNER = "diffuse/supplement/atproto-publish";
 
 // CONFIGURE
 // =========
@@ -61,7 +61,7 @@ const client_id = isLocalDev
     encodeURIComponent(PUBLISH_SCOPE)
   }`
   : /** @type {any} */ (import.meta).env?.ATPROTO_PUBLIC_CLIENT_ID ??
-    "https://diffuse.sh/latest/components/output/raw/atproto-passkey/oauth-client-metadata.json";
+    "https://diffuse.sh/latest/components/supplement/atproto-publish/oauth-client-metadata.json";
 
 const OAUTH_CONFIG = {
   metadata: {
@@ -85,10 +85,9 @@ const OAUTH_CONFIG = {
 /**
  * Configure the atcute library for the AT Protocol publish client.
  *
- * The client metadata JSON intentionally stays at
- * `components/output/raw/atproto-passkey/` even though there is no longer an
- * output element there: its public URL is the `client_id` for existing OAuth
- * sessions, so moving it would invalidate them.
+ * The client metadata JSON lives at
+ * `components/supplement/atproto-publish/oauth-client-metadata.json`; its public
+ * URL is the OAuth `client_id`, so moving it would invalidate existing sessions.
  *
  * `@atcute/oauth-browser-client` keeps its database and client id in module
  * globals shared with the Rocksky scrobbler. Whichever module called

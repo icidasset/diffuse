@@ -625,7 +625,7 @@ Add `src/components/output/raw/atproto-spaces/oauth-client-metadata.json` with a
 }
 ```
 
-Follow the `atproto-passkey` precedent: the URL is part of users' OAuth
+Follow the `atproto-publish` precedent: the URL is part of users' OAuth
 sessions, so **never move or rename the file** once shipped.
 
 ### Shared OAuth library

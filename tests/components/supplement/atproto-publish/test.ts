@@ -82,7 +82,7 @@ describe("components/supplement/atproto-publish", () => {
   it("clears the stored DID when the OAuth session is gone", async () => {
     const result = await testWeb(async () => {
       localStorage.setItem(
-        "diffuse/output/raw/atproto-passkey/did",
+        "diffuse/supplement/atproto-publish/did",
         "did:plc:example",
       );
 
@@ -98,7 +98,7 @@ describe("components/supplement/atproto-publish", () => {
         did: el.did(),
         ready: el.ready(),
         stored: localStorage.getItem(
-          "diffuse/output/raw/atproto-passkey/did",
+          "diffuse/supplement/atproto-publish/did",
         ),
       };
     });

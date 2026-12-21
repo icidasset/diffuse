@@ -19,10 +19,10 @@ on.
   library once and then keeps syncing; turning it off leaves already published
   records in the account. An account with a non-empty publish state from before
   the opt-in is treated as opted in, so existing setups keep syncing.
-- The session uses the stable OAuth client metadata at
-  `components/output/raw/atproto-passkey/oauth-client-metadata.json`. That path
-  must keep serving the same metadata even though there is no longer an output
-  element there, because its URL is the `client_id` of existing sessions.
+- The session uses the OAuth client metadata at
+  `components/supplement/atproto-publish/oauth-client-metadata.json`. Its public
+  URL is the `client_id`, so moving or renaming the file invalidates existing
+  sessions.
 - Playlist items are stored as `sh.diffuse.output.playlistItemBundle` records,
   one per playlist, with the items CBOR-encoded into a blob. The record key is
   derived from the playlist name, so it matches what other Diffuse clients
