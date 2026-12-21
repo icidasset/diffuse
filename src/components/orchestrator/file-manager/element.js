@@ -2,7 +2,6 @@ import * as TID from "@atcute/tid";
 import * as IDB from "idb-keyval";
 
 import * as Output from "~/common/output.js";
-import { SCHEME as SCHEME_ATPROTO } from "~/components/output/raw/atproto-spaces/files.js";
 import { defineElement, DiffuseElement, query } from "~/common/element.js";
 import { signal } from "~/common/signal.js";
 import {
@@ -14,12 +13,12 @@ import {
   NAME as AUDIO_FILE_NAME,
 } from "~/components/metadata/audio-file/element.js";
 import {
+  belongsToSource,
   CID_NAMES_KEY,
   cidFromUri,
   extOf,
   PENDING_DELETE_KEY,
   SCHEME_LABELS,
-  sourceIdentity,
   SYNC_SCHEME_KEY,
   UPLOAD_DIRECTORY,
   uriScheme,
@@ -528,10 +527,9 @@ class FileManagerOrchestrator extends DiffuseElement {
     await this.#ensureReady();
 
     const output = /** @type {OutputElement} */ (this.#output.value);
-    const identity = sourceIdentity(sourceUri);
     const tracks = await Output.data(output.tracks);
     const hasSource = tracks.some((track) =>
-      sourceIdentity(track.uri) === identity
+      belongsToSource(track.uri, sourceUri)
     );
 
     const now = new Date().toISOString();
@@ -607,15 +605,13 @@ class FileManagerOrchestrator extends DiffuseElement {
           this.#upload.value
         );
 
-      if (scheme === SCHEME_ATPROTO) {
-        // The local-first Atmosphere output may still be pulling remote tracks
-        // on a new device. Wait for its sync before reading tracks so existing
-        // tracks (and their metadata) are kept when re-listing the source.
-        const selected = /** @type {{ sync?: () => Promise<void> } | null} */ (
-          /** @type {any} */ (output).selected?.()
-        );
-        await selected?.sync?.();
-      }
+      // A local-first output may still be pulling remote tracks on a new
+      // device. Wait for its sync before reading tracks so existing tracks (and
+      // their metadata) are kept when re-listing the source.
+      const selected = /** @type {{ sync?: () => Promise<void> } | null} */ (
+        /** @type {any} */ (output).selected?.()
+      );
+      await selected?.sync?.();
 
       // Build the placeholder track — its URI is the account URI we upload to.
       // Routed through the configurator so it reaches the correct upload
@@ -645,16 +641,15 @@ class FileManagerOrchestrator extends DiffuseElement {
       // connection (OAuth); otherwise keep other sources/accounts. A new
       // token/account creates a different source identity, so stale tracks
       // from another source must not linger. Tracks that already belong to
-      // this exact source (e.g. an existing Atmosphere Space synced to a new
-      // device) are kept so re-listing preserves their metadata.
-      const identity = sourceIdentity(uri);
+      // this exact source (e.g. an output synced to a new device) are kept so
+      // re-listing preserves their metadata.
       const kept = replaceScheme
         ? tracks.filter((t) =>
-          uriScheme(t.uri) !== scheme || sourceIdentity(t.uri) === identity
+          uriScheme(t.uri) !== scheme || belongsToSource(t.uri, uri)
         )
         : tracks;
       const hasPlaceholder = kept.some((t) =>
-        t.kind === "placeholder" && sourceIdentity(t.uri) === identity
+        t.kind === "placeholder" && belongsToSource(t.uri, uri)
       );
       const withPlaceholder = hasPlaceholder
         ? kept
@@ -874,9 +869,8 @@ class FileManagerOrchestrator extends DiffuseElement {
       /** @type {import("~/components/configurator/input/element.js").CLASS} */ (
         this.#input.value
       );
-    const identity = sourceIdentity(sourceUri);
-    const scoped = tracks.filter((t) => sourceIdentity(t.uri) === identity);
-    const others = tracks.filter((t) => sourceIdentity(t.uri) !== identity);
+    const scoped = tracks.filter((t) => belongsToSource(t.uri, sourceUri));
+    const others = tracks.filter((t) => !belongsToSource(t.uri, sourceUri));
 
     if (scoped.length === 0) return tracks;
 

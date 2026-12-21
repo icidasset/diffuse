@@ -1,8 +1,5 @@
-import {
-  parseFileURI as parseAtprotoFileURI,
-  parseSourceURI as parseAtprotoSourceURI,
-} from "~/components/output/raw/atproto-spaces/files.js";
-import { parseBlobURI } from "~/common/firkin/files.js";
+import { CID } from "multiformats/cid";
+
 import { safeDecodeURIComponent } from "~/common/utils.js";
 
 /**
@@ -102,24 +99,38 @@ export function stemOf(name) {
 }
 
 /**
- * Extracts the content CID from a track URI. For ephemeral tracks the URI is
- * `ephemeral+cache://<cid>`; for remote tracks the last path segment is the
- * uploaded file `<cid>.<ext>`.
+ * @param {string} segment
+ * @returns {boolean}
+ */
+function isCid(segment) {
+  if (segment.length < 8) return false;
+
+  try {
+    CID.parse(segment);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Extracts the content CID from a track URI. Content-addressed URIs carry the
+ * CID as a path segment, sometimes followed by a display name; for other
+ * remote tracks the last path segment is the uploaded file `<cid>.<ext>`.
  *
  * @param {string} uri
  * @returns {string}
  */
 export function cidFromUri(uri) {
-  const atprotoFile = parseAtprotoFileURI(uri);
-  if (atprotoFile) return atprotoFile.rkey;
+  const withoutQuery = uri.split("?")[0];
 
-  // Firkin account files and generic blobs are CID-addressed directly.
-  const blob = parseBlobURI(uri);
-  if (blob) return blob.cid;
+  for (const segment of withoutQuery.split("/")) {
+    if (isCid(segment)) return segment;
+  }
 
-  const schemeSep = uri.indexOf("://");
+  const schemeSep = withoutQuery.indexOf("://");
   if (schemeSep < 0) return "";
-  const rest = uri.slice(schemeSep + 3).split("?")[0];
+  const rest = withoutQuery.slice(schemeSep + 3);
   const slash = rest.lastIndexOf("/");
   const file = slash >= 0 ? rest.slice(slash + 1) : rest;
   const dot = file.lastIndexOf(".");
@@ -149,22 +160,18 @@ export function sourcePrefix(uri) {
 }
 
 /**
- * A source's identity: its scheme + authority + query string. Track URIs put
- * their path before the query, so this is what stays equal between a source
- * and its tracks. It also keeps sources apart that differ only in the query
- * (e.g. two S3 buckets on the same host, or two Dropbox directories in the
- * same account) — unlike a plain URI prefix.
+ * A hierarchical source's identity: its scheme + authority + query string.
+ * Track URIs put their path before the query, so this is what stays equal
+ * between a source and its tracks. It also keeps sources apart that differ
+ * only in the query (e.g. two S3 buckets on the same host, or two Dropbox
+ * directories in the same account) — unlike a plain URI prefix.
+ *
+ * Opaque path-style URIs without an authority are returned unchanged.
  *
  * @param {string} uri
  * @returns {string}
  */
 export function sourceIdentity(uri) {
-  const atprotoFile = parseAtprotoFileURI(uri);
-  if (atprotoFile) return atprotoFile.space;
-
-  const atprotoSource = parseAtprotoSourceURI(uri);
-  if (atprotoSource) return atprotoSource.space;
-
   const schemeEnd = uri.indexOf("://");
   if (schemeEnd < 0) return uri;
 
@@ -179,6 +186,24 @@ export function sourceIdentity(uri) {
   return `${uri.slice(0, authorityEnd)}?${
     query >= 0 ? uri.slice(query + 1) : ""
   }`;
+}
+
+/**
+ * Whether a track URI belongs to a source URI.
+ *
+ * Hierarchical URIs match by scheme, authority and query. Opaque path-style
+ * URIs (e.g. `at:space/...`) have no authority, so the source URI is matched as
+ * a path prefix instead: a track is the source itself or a descendant of it.
+ *
+ * @param {string} uri
+ * @param {string} sourceUri
+ * @returns {boolean}
+ */
+export function belongsToSource(uri, sourceUri) {
+  if (uri === sourceUri) return true;
+  if (!sourceUri.includes("://")) return uri.startsWith(`${sourceUri}/`);
+
+  return sourceIdentity(uri) === sourceIdentity(sourceUri);
 }
 
 /**
