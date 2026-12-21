@@ -326,11 +326,24 @@ export function bundleCollection(name) {
 /**
  * A stable hash of the plaintext items in a bundle.
  *
+ * Items are sorted first so reordering a collection (for example, after a
+ * merged shared-library read) does not look like a content change.
+ *
  * @param {any[]} items
  * @returns {string}
  */
 export function bundleHash(items) {
-  return recordHash({ items });
+  const sorted = [...(items ?? [])].sort((a, b) => {
+    const aid = typeof a?.id === "string" ? a.id : "";
+    const bid = typeof b?.id === "string" ? b.id : "";
+    if (aid !== bid) return aid < bid ? -1 : 1;
+
+    const astr = stableStringify(a);
+    const bstr = stableStringify(b);
+    return astr < bstr ? -1 : astr > bstr ? 1 : 0;
+  });
+
+  return recordHash({ items: sorted });
 }
 
 /**

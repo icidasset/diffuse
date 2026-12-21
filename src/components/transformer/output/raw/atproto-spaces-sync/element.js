@@ -254,6 +254,7 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
       const localHasData = localCollections.some(
         (data) => Array.isArray(data) && data.length > 0,
       );
+      const dirty = this.#getDirty();
 
       if (!localHasData && !this.#isDirty()) {
         // Local is empty and clean: pull remote.
@@ -283,7 +284,11 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
 
           await lAny[name].save(merged);
 
-          if (this.#differFromRemote(merged, remoteArr)) {
+          // Only push local edits. A clean local cache can legitimately differ
+          // from the merged remote view (stale shared-library records, hidden
+          // suppressions, foreign `$repo` records); rewriting the bundle from
+          // that difference would upload on every page load.
+          if (dirty.has(name) && this.#differFromRemote(merged, remoteArr)) {
             await remoteAny[name].save(merged);
           }
 
@@ -331,7 +336,7 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
   #mergeRecords(collection, localArr, remoteArr) {
     const tombstones = this.#getTombstones(collection);
     const knownIds = this.#getKnownIds(collection);
-    const remoteIds = new Set(remoteArr.map((r) => r.id));
+    const remoteIds = new Set(remoteArr.map((r) => this.#mergeKey(r)));
 
     /** @type {Map<string, T>} */
     const merged = new Map();
@@ -344,19 +349,22 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
     const remoteAuthoritative = remoteArr.length > 0;
 
     for (const record of localArr) {
-      if (tombstones.has(record.id)) continue;
+      if (!record.$repo && tombstones.has(record.id)) continue;
+      const key = this.#mergeKey(record);
       if (
         remoteAuthoritative &&
         knownIds.has(record.id) &&
-        !remoteIds.has(record.id)
+        !remoteIds.has(key)
       ) {
         continue;
       }
-      merged.set(record.id, record);
+      merged.set(key, record);
     }
 
     for (const record of remoteArr) {
-      if (tombstones.has(record.id)) continue;
+      if (!record.$repo && tombstones.has(record.id)) continue;
+
+      const key = this.#mergeKey(record);
 
       // If this id was previously known but is absent from local, it may have
       // been deleted locally. Only apply that heuristic to this account's own
@@ -367,20 +375,20 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
         !record.$repo &&
         localArr.length > 0 &&
         knownIds.has(record.id) &&
-        !merged.has(record.id)
+        !merged.has(key)
       ) {
         continue;
       }
 
-      const existing = merged.get(record.id);
+      const existing = merged.get(key);
 
       if (!existing) {
-        merged.set(record.id, record);
+        merged.set(key, record);
       } else {
         const lt = existing.updatedAt;
         const rt = record.updatedAt;
         if (lt && rt && rt > lt) {
-          merged.set(record.id, record);
+          merged.set(key, record);
         }
       }
     }
@@ -389,15 +397,29 @@ class ATProtoSpacesSyncOutput extends OutputTransformer {
   }
 
   /**
-   * @param {Array<{ id: string, updatedAt?: string }>} merged
-   * @param {Array<{ id: string, updatedAt?: string }>} remote
+   * Merge identity for a record. Foreign records are tagged with `$repo`, so
+   * their owner's record and this account's record can share an id without
+   * collapsing into one another.
+   *
+   * @param {{ id: string, $repo?: string }} record
+   * @returns {string}
+   */
+  #mergeKey(record) {
+    return record.$repo ? `${record.$repo}/${record.id}` : record.id;
+  }
+
+  /**
+   * @param {Array<{ id: string, $repo?: string, updatedAt?: string }>} merged
+   * @param {Array<{ id: string, $repo?: string, updatedAt?: string }>} remote
    * @returns {boolean}
    */
   #differFromRemote(merged, remote) {
     if (merged.length !== remote.length) return true;
 
-    const remoteMap = new Map(remote.map((r) => [r.id, r.updatedAt]));
-    return merged.some((r) => remoteMap.get(r.id) !== r.updatedAt);
+    const remoteMap = new Map(
+      remote.map((r) => [this.#mergeKey(r), r.updatedAt]),
+    );
+    return merged.some((r) => remoteMap.get(this.#mergeKey(r)) !== r.updatedAt);
   }
 
   // DIRTY FLAG

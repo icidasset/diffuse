@@ -152,7 +152,17 @@ export async function list(cachedTracks = []) {
   }
 
   const now = new Date().toISOString();
-  const cachedByUri = new Map(cachedTracks.map((track) => [track.uri, track]));
+
+  /** @type {Map<string, Track>} */
+  const cachedByUri = new Map();
+  for (const track of cachedTracks) {
+    // In a shared library the merged view can contain a member's foreign
+    // record alongside this account's copy of the same URI. Only reuse this
+    // account's own record so its id/timestamps stay stable and do not collide
+    // with the foreign record.
+    if (/** @type {any} */ (track).$repo) continue;
+    cachedByUri.set(track.uri, track);
+  }
 
   /** @type {Track[]} */
   const tracks = files
