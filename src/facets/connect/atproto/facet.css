@@ -28,9 +28,6 @@
   gap: var(--space-3xs);
 }
 
-.library-switcher .button-row {
-  gap: var(--space-2xs);
-}
 
 .library-switcher + .button-row {
   margin-top: var(--space-xs);
