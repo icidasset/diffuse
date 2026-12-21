@@ -355,12 +355,6 @@
     "desc": "Connect to Teal.fm to setup the Teal.fm scrobbler."
   },
   {
-    "url": "facets/setup/index.tile",
-    "title": "Setup",
-    "category": "Miscellaneous",
-    "desc": "An interactive getting-started guide. Shows contextual next steps based on your current progress."
-  },
-  {
     "url": "facets/setup-sync/index.tile",
     "title": "Setup sync",
     "category": "Data",
