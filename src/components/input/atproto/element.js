@@ -237,6 +237,7 @@ export async function resolve({ uri }) {
       url: resolved.url,
       expiresAt: resolved.expiresAt,
       mimeType: type,
+      ...(typeof record.size === "number" ? { size: record.size } : {}),
     };
   } catch {
     return undefined;

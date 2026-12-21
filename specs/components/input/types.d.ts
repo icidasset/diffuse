@@ -62,6 +62,9 @@ export type ResolveUriAsUrl = {
    * endpoint whose filename is an opaque record key).
    */
   mimeType?: string;
+
+  /** File size in bytes when the resolver knows it. */
+  size?: number;
 };
 
 export type ResolveUriAsStream = {
@@ -71,6 +74,9 @@ export type ResolveUriAsStream = {
 
   /** Total duration in seconds. */
   duration?: number;
+
+  /** File size in bytes when the resolver knows it. */
+  size?: number;
 };
 
 export type Source = {

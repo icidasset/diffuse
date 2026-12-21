@@ -173,4 +173,114 @@ describe("components/metadata/common", () => {
     expect(result.fullGets).toBe(0);
     expect(result.rangeGets).toBeGreaterThan(0);
   });
+
+  it("reads trailing-only ID3v1 tags when streaming a no-range source", async () => {
+    const result = await testWeb(async () => {
+      const { musicMetadataTags } = await import(
+        "~/components/metadata/common.js"
+      );
+
+      const blob = await fetch(
+        "http://localhost:3000/testing/sample/id3v1.mp3",
+      ).then((r) => r.blob());
+      const realFetch = globalThis.fetch.bind(globalThis);
+
+      globalThis.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url !== "https://pds.example/id3v1") {
+          return realFetch(input, init);
+        }
+
+        // No Content-Length: the resolver's size hint must be forwarded.
+        if ((init?.method ?? "GET") === "HEAD") {
+          return new Response(null, {
+            status: 200,
+            headers: { "content-type": "audio/mpeg" },
+          });
+        }
+        return new Response(blob, {
+          status: 200,
+          headers: { "content-type": "audio/mpeg" },
+        });
+      };
+
+      try {
+        const { tags } = await musicMetadataTags({
+          filename: "opaque-rkey",
+          mimeType: "audio/mpeg",
+          size: blob.size,
+          urls: {
+            get: "https://pds.example/id3v1",
+            head: "https://pds.example/id3v1",
+          },
+        });
+
+        return {
+          title: tags.title ?? null,
+          artist: tags.artist ?? null,
+        };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    expect(result.title).toBe("ID3v1 Title");
+    expect(result.artist).toBe("ID3v1 Artist");
+  });
+
+  it("selects the parser by MIME type when no filename extension is available", async () => {
+    const result = await testWeb(async () => {
+      const { musicMetadataTags } = await import(
+        "~/components/metadata/common.js"
+      );
+
+      const blob = await fetch(
+        "http://localhost:3000/testing/sample/audio.webm",
+      ).then((r) => r.blob());
+      const realFetch = globalThis.fetch.bind(globalThis);
+
+      globalThis.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url !== "https://pds.example/webm") {
+          return realFetch(input, init);
+        }
+
+        if ((init?.method ?? "GET") === "HEAD") {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-length": String(blob.size),
+            },
+          });
+        }
+        return new Response(blob, {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(blob.size),
+          },
+        });
+      };
+
+      try {
+        const { tags } = await musicMetadataTags({
+          filename: "opaque-rkey",
+          mimeType: "video/webm",
+          size: blob.size,
+          urls: {
+            get: "https://pds.example/webm",
+            head: "https://pds.example/webm",
+          },
+        });
+
+        return { title: tags.title ?? null, artist: tags.artist ?? null };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    expect(result.title).toBe("WebM Title");
+    expect(result.artist).toBe("WebM Artist");
+  });
 });

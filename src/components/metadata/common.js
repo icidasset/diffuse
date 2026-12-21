@@ -17,10 +17,11 @@ import { removeUndefinedValuesFromRecord } from "~/common/utils.js";
 // 🛠️
 
 /**
- * Maps the audio MIME types music-metadata's loaders register to the
- * extension `findLoaderForExtension` recognises. Used for blob URLs, which
- * carry no filename, so the parser can be picked by extension instead of
- * by content-type (whose matcher is broken in the browser bundle).
+ * Maps audio MIME types to extensions `music-metadata`'s loaders recognize,
+ * so the parser can be picked by extension when MIME lookup is unavailable
+ * (e.g. blob URLs with generic types). Values must match the loader's own
+ * extension list; a few loaders list an extension without its leading dot
+ * upstream, so map those to a sibling extension from the same loader.
  *
  * @type {Record<string, string>}
  */
@@ -28,29 +29,46 @@ const MIME_TO_EXT = {
   "audio/mpeg": "mp3",
   "audio/mp3": "mp3",
   "audio/aac": "aac",
-  "audio/aacp": "aacp",
+  "audio/x-aac": "aac",
+  "audio/aacp": "aac",
   "audio/mp4": "m4a",
   "audio/m4a": "m4a",
   "audio/x-m4a": "m4a",
   "audio/ogg": "ogg",
+  "audio/x-ogg": "ogg",
+  "application/ogg": "ogg",
   "audio/opus": "opus",
   "audio/speex": "spx",
   "audio/flac": "flac",
-  "audio/aiff": "aiff",
+  "audio/x-flac": "flac",
+  "audio/aiff": "aif",
+  "audio/x-aiff": "aif",
   "audio/aif": "aif",
-  "audio/aifc": "aifc",
+  "audio/aifc": "aif",
   "audio/wav": "wav",
   "audio/wave": "wav",
   "audio/vnd.wave": "wav",
   "audio/x-wav": "wav",
-  "audio/webm": "webm",
+  // The matroska loader lists `webm` without the leading dot, which
+  // `findLoaderForExtension` never matches; `.mka` selects the same parser.
+  "audio/webm": "mka",
+  "audio/matroska": "mka",
+  "audio/x-matroska": "mka",
   "audio/ape": "ape",
   "audio/monkeys-audio": "ape",
   "audio/musepack": "mpc",
   "audio/wavpack": "wv",
   "audio/asf": "asf",
+  "audio/ms-asf": "asf",
+  "audio/x-ms-asf": "asf",
+  "audio/vnd.ms-asf": "asf",
+  "application/vnd.ms-asf": "asf",
   "audio/ms-wma": "wma",
+  "audio/wma": "wma",
+  "audio/x-ms-wma": "wma",
   "audio/dsf": "dsf",
+  "audio/x-dsf": "dsf",
+  "audio/dsd": "dff",
 };
 
 const AUDIO_EXTENSIONS = new Set(Object.values(MIME_TO_EXT));
@@ -157,7 +175,7 @@ async function probeRangeSupport(url, signal) {
  * streaming GET.
  *
  * @param {string} url
- * @param {{ filename?: string; urlFilename?: string; mimeType?: string; includeArtwork?: boolean; signal?: AbortSignal }} options
+ * @param {{ filename?: string; urlFilename?: string; mimeType?: string; size?: number; includeArtwork?: boolean; signal?: AbortSignal }} options
  * @returns {Promise<any>}
  */
 async function parseUrlStream(url, options) {
@@ -172,12 +190,18 @@ async function parseUrlStream(url, options) {
   );
   const path = audioPathHint(options.filename) ||
     audioPathHint(options.urlFilename) || mimeTypeToPath(mimeType);
+  const length = response.headers.get("content-length");
+  const headerSize = length !== null && /^\d+$/.test(length)
+    ? Number.parseInt(length, 10)
+    : undefined;
+  const size = options.size ?? headerSize;
 
   return await parseWebStream(
     /** @type {ReadableStream} */ (response.body),
     {
       ...(mimeType ? { mimeType } : {}),
       ...(path ? { path } : {}),
+      ...(size !== undefined ? { size } : {}),
     },
     { skipCovers: !options.includeArtwork },
   );
@@ -193,17 +217,19 @@ async function parseUrlStream(url, options) {
 async function parseBlobUrl(url, { includeArtwork, signal }) {
   const blob = await fetch(url, { signal }).then((r) => r.blob());
   // Blob URLs carry no filename, so the URL path is just the blob's UUID.
-  // Without a path or a recognised MIME-type music-metadata falls back to
-  // content-sniffing, whose content-type matcher is broken in the browser
-  // bundle (the `content-type` CJS interop leaves `default` undefined, so
-  // `findLoaderForContentType` always throws — see the range-tokenizer
-  // branch below for the same issue). Derive a filename from the blob's
-  // MIME type so the parser is picked by extension instead.
+  // Pass both the MIME type and an extension-derived filename so the parser
+  // can still be selected if either lookup is unavailable.
+  const mimeType = normalizeMimeType(blob.type);
   const ext = MIME_TO_EXT[blob.type];
   const buffer = new Uint8Array(await blob.arrayBuffer());
   return await parseBuffer(
     buffer,
-    ext ? { path: `file.${ext}` } : undefined,
+    {
+      ...(mimeType && mimeType !== "application/octet-stream"
+        ? { mimeType }
+        : {}),
+      ...(ext ? { path: `file.${ext}` } : {}),
+    },
     { skipCovers: !includeArtwork },
   );
 }
@@ -213,6 +239,7 @@ async function parseBlobUrl(url, { includeArtwork, signal }) {
  *   includeArtwork?: boolean;
  *   filename?: string;
  *   mimeType?: string;
+ *   size?: number;
  *   stream?: ReadableStream;
  *   urls?: Urls;
  *   signal?: AbortSignal;
@@ -223,6 +250,7 @@ export async function musicMetadataTags({
   includeArtwork,
   filename,
   mimeType,
+  size,
   stream,
   urls,
   signal,
@@ -332,6 +360,7 @@ export async function musicMetadataTags({
           filename,
           urlFilename,
           mimeType,
+          size,
           includeArtwork,
           signal,
         });
@@ -340,9 +369,13 @@ export async function musicMetadataTags({
       signal?.removeEventListener("abort", onAbort);
     }
   } else if (stream) {
-    meta = await parseWebStream(stream, { mimeType }, {
-      skipCovers: !includeArtwork,
-    });
+    const path = audioPathHint(filename) || audioPathHint(urlFilename) ||
+      mimeTypeToPath(mimeType);
+    meta = await parseWebStream(stream, {
+      ...(mimeType ? { mimeType } : {}),
+      ...(path ? { path } : {}),
+      ...(size !== undefined ? { size } : {}),
+    }, { skipCovers: !includeArtwork });
   } else {
     throw new Error("Missing args, need either some urls or a stream.");
   }

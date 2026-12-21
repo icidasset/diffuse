@@ -146,6 +146,31 @@ site.use(esbuild({
           );
         },
       },
+      // `music-metadata` imports the CommonJS `content-type` package as a
+      // default export, but the package sets `__esModule` without defining
+      // `default`. esbuild's __toESM interop therefore leaves `default`
+      // undefined, making `findLoaderForContentType` always fail and forcing
+      // every format to be detected by filename extension (WebM, WMA, AIFF,
+      // etc. then fail when their loader extension lists are off). Expose the
+      // CJS exports as `default` so MIME-type parser lookup works.
+      {
+        name: "content-type-default-export",
+        setup(build) {
+          build.onLoad(
+            {
+              filter:
+                /content-type@[^\\/]+[\\/].*[\\/]content-type[\\/]dist[\\/]index\.js$/,
+            },
+            async (args) => {
+              const contents = await Deno.readTextFile(args.path);
+              return {
+                contents: `${contents}\nexports.default = exports;\n`,
+                loader: "js",
+              };
+            },
+          );
+        },
+      },
       // `multiformats` has browser variants for its hash implementations
       // (`sha2-browser.js` etc.). The Deno loader's Node platform selects the
       // Node entries (`crypto.createHash`), so swap in the browser sibling.
