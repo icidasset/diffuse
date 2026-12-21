@@ -4,16 +4,13 @@
 
 ## 4.0.0-alpha.9
 
-- **Breaking:** The AT Protocol publish OAuth client was renamed to `atproto-publish`; existing publish sessions must reauthorize.
-- Atmosphere audio files are now stored as plaintext PDS blobs and streamed directly with HTTP range requests, enabling native playback and seeking; Atmosphere tracks are also cached locally for seekable playback.
-- Audio metadata and artwork extraction now use ranged reads with a streaming fallback for servers without range support, including Atmosphere streams.
-- Reworked the sync setup facet for Atmosphere: search for a handle, connect or join a shared Space, unlock with a passkey or recovery code, and deactivate sync; the active service is now marked and the Connect page recommends Atmosphere instead of Firkin.
-- Library passkey wraps are now stored in the Space keyring, defaulting to convenience mode so a synced passkey can unlock the library on a new device; existing keyrings migrate on unlock.
-- File Manager now extracts audio metadata before upload, shows Atmosphere synced tracks, scopes local-cache processing to the affected sources, and uses its own orchestrator component.
-- Added a Terrain dashboard view that turns facets into an interactive voxel landscape with labelled towers, signposts, a magnifying lens and a favourites legend.
+- **Breaking:** The AT Protocol publish OAuth client was renamed to `atproto-publish`, existing publish sessions must reauthorize.
+- Added the ability to set up userdata storage and audio file upload syncing in one go using a new setup-sync facet.
+- Added a new decision screen where you can pick how to do userdata syncing.
+- Many atmosphere spaces improvements & fixes. 
+- File Manager now extracts audio metadata before upload, reducing processing time.
+- Added an experimental terrain dashboard view that turns facets into an interactive voxel landscape with labelled towers.
 - Added keyboard navigation to the Winamp playlist, browser and explorer.
-- Fixed detaching Atmosphere inputs and resolving cached Atmosphere tracks.
-- Removed the standalone setup facet, swapped Albums.app's queue and history icons, centered spinning loading icons, and refreshed the featured facets and starting set.
 
 
 ## 4.0.0-alpha.8
