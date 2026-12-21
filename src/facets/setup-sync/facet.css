@@ -132,7 +132,46 @@
 
 .service-panel h3 {
   font-size: var(--fs-sm);
+  margin: var(--space-sm) 0 0;
+}
+
+.service-panel > .caption {
+  margin: var(--space-2xs) 0;
+}
+
+.service-panel > h3 + .caption {
+  margin-top: 0;
+}
+
+.service-panel .connect-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  list-style: none;
   margin: 0;
+  padding: 0;
+}
+
+.service-panel .connect-item {
+  align-items: center;
+  display: flex;
+  gap: var(--space-xs);
+  margin-left: 0;
+}
+
+.service-panel .connect-item__info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.service-panel .connect-item__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .handle-field__input {
