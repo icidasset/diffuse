@@ -686,6 +686,7 @@ describe("facets/data/file-manager", () => {
           calls.push({
             hasTags: Boolean(local?.tags),
             hasStats: Boolean(local?.stats),
+            args,
           });
           return await original.apply(this, args);
         };
@@ -739,6 +740,7 @@ describe("facets/data/file-manager", () => {
       expect(result.processCalls[0]).toEqual({
         hasTags: true,
         hasStats: true,
+        args: [["ephemeral+cache://"]],
       });
       expect(result.localNames.length).toBe(1);
       expect(result.localNames[0]).toContain("Mr. Sandman");

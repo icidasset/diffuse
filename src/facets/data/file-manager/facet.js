@@ -2212,7 +2212,8 @@ async function withAudioFileMetadata(track, metadata) {
 /**
  * Ensure ephemeral local tracks have metadata (using the foundation's
  * audio-file metadata element) and let the process-tracks orchestrator settle
- * before they are uploaded to remote storage.
+ * for those tracks before they are uploaded to remote storage. Scoped to the
+ * ephemeral cache so unrelated sources are not re-listed.
  *
  * @returns {Promise<Track[]>}
  */
@@ -2235,7 +2236,7 @@ async function prepareLocalTracks() {
     tracks.map((track) => patchedById.get(track.id) ?? track),
   );
 
-  await processOrchestrator.process();
+  await processOrchestrator.process([`${SCHEME_EPHEMERAL_CACHE}://`]);
 
   return await Output.data(outputOrchestrator.tracks);
 }
@@ -2288,9 +2289,11 @@ async function cacheFiles(files) {
     ]);
 
     if (newTracks.length > 0) {
-      // Trigger the automatic process-tracks pass now that the local track
-      // metadata is ready, and wait for it to finish before remote uploading.
-      await processOrchestrator.process();
+      // Trigger the automatic process-tracks pass for the local cache now that
+      // the track metadata is ready, and wait for it to finish before remote
+      // uploading. Scope it to the ephemeral cache: an unscoped process would
+      // re-list every other enabled source too.
+      await processOrchestrator.process([`${SCHEME_EPHEMERAL_CACHE}://`]);
     }
 
     // If in sync mode, auto-upload the newly cached tracks.
