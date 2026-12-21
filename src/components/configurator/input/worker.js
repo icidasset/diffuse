@@ -57,19 +57,19 @@ export async function consult({ data, ports }) {
 export async function detach({ data, ports }) {
   const currentTracks = data.tracks;
   const groups = groupTracks(currentTracks, ports);
+  const fileUriOrScheme = data.fileUriOrScheme;
+  const scheme = fileUriOrScheme.includes(":")
+    ? URI.parse(fileUriOrScheme).scheme || fileUriOrScheme
+    : fileUriOrScheme;
 
   const promises = Object.entries(groups).map(
-    async ([scheme, tracksGroup]) => {
-      const input = grabInput(scheme, ports);
+    async ([groupScheme, tracksGroup]) => {
+      const input = grabInput(groupScheme, ports);
       if (!input || tracksGroup.length === 0) return tracksGroup;
-      if (
-        data.fileUriOrScheme.includes("://")
-          ? data.fileUriOrScheme.startsWith(`${scheme}://`) === false
-          : data.fileUriOrScheme !== scheme
-      ) return tracksGroup;
+      if (groupScheme !== scheme) return tracksGroup;
 
       return await input.detach({
-        fileUriOrScheme: data.fileUriOrScheme,
+        fileUriOrScheme,
         tracks: tracksGroup,
       });
     },

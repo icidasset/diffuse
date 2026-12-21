@@ -64,6 +64,77 @@ describe("components/configurator/input", () => {
     expect(result.map((t) => t.id)).toEqual(["t1", "t2"]);
   });
 
+  it("detach routes at: SpaceRef source URIs to the Atmosphere input", async () => {
+    const result = await testWeb(async () => {
+      const mod = await import(
+        "~/components/configurator/input/element.js"
+      );
+      const ATProtoInput = await import(
+        "~/components/input/atproto/element.js"
+      );
+
+      const configurator = new mod.CLASS();
+      const atprotoInput = new ATProtoInput.CLASS();
+      configurator.appendChild(atprotoInput);
+      document.body.append(configurator);
+
+      const did = "did:plc:test";
+      const source = `at:space/${did}/sh.diffuse.output.library/self`;
+      const file = `${source}/${did}/sh.diffuse.output.audioFile/rkey`;
+      const tracks: Track[] = [
+        {
+          $type: "sh.diffuse.output.track",
+          id: "placeholder",
+          kind: "placeholder",
+          uri: source,
+        },
+        { $type: "sh.diffuse.output.track", id: "file", uri: file },
+        {
+          $type: "sh.diffuse.output.track",
+          id: "other",
+          uri: "https://example.com/a.mp3",
+        },
+      ];
+
+      return configurator.detach({ fileUriOrScheme: source, tracks });
+    });
+
+    expect(result.map((t) => t.id)).toEqual(["other"]);
+  });
+
+  it("detach routes at: file URIs to the Atmosphere input", async () => {
+    const result = await testWeb(async () => {
+      const mod = await import(
+        "~/components/configurator/input/element.js"
+      );
+      const ATProtoInput = await import(
+        "~/components/input/atproto/element.js"
+      );
+
+      const configurator = new mod.CLASS();
+      const atprotoInput = new ATProtoInput.CLASS();
+      configurator.appendChild(atprotoInput);
+      document.body.append(configurator);
+
+      const did = "did:plc:test";
+      const source = `at:space/${did}/sh.diffuse.output.library/self`;
+      const file = `${source}/${did}/sh.diffuse.output.audioFile/rkey`;
+      const tracks: Track[] = [
+        {
+          $type: "sh.diffuse.output.track",
+          id: "placeholder",
+          kind: "placeholder",
+          uri: source,
+        },
+        { $type: "sh.diffuse.output.track", id: "file", uri: file },
+      ];
+
+      return configurator.detach({ fileUriOrScheme: file, tracks });
+    });
+
+    expect(result.map((t) => t.id)).toEqual(["placeholder"]);
+  });
+
   it("groupConsult marks unsupported schemes as unavailable", async () => {
     const result = await testWeb(async () => {
       const mod = await import(
