@@ -28,6 +28,14 @@
   gap: var(--space-3xs);
 }
 
+.library-switcher .button-row {
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.library-switcher + .button-row {
+  margin-top: var(--space-xs);
+}
+
 .facet__right .button-row + .button-row {
   margin-top: var(--space-xs);
 }

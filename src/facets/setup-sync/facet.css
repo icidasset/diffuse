@@ -141,6 +141,10 @@
   gap: var(--space-3xs);
 }
 
+.library-switcher .button-row {
+  gap: var(--space-xs) var(--space-sm);
+}
+
 .service-panel > .caption {
   margin: var(--space-2xs) 0;
 }
