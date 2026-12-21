@@ -142,7 +142,7 @@
 }
 
 .library-switcher .button-row {
-  gap: var(--space-xs) var(--space-sm);
+  gap: var(--space-2xs);
 }
 
 .service-panel > .caption {

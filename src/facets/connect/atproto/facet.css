@@ -29,7 +29,7 @@
 }
 
 .library-switcher .button-row {
-  gap: var(--space-xs) var(--space-sm);
+  gap: var(--space-2xs);
 }
 
 .library-switcher + .button-row {
