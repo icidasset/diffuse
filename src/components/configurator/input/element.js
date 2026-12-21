@@ -36,6 +36,7 @@ class InputConfigurator extends DiffuseElement {
 
     this.cache = proxy.cache;
     this.cacheBlob = proxy.cacheBlob;
+    this.copyCachedBlobs = proxy.copyCachedBlobs;
     this.listCached = proxy.listCached;
     this.removeFromCache = proxy.removeFromCache;
   }

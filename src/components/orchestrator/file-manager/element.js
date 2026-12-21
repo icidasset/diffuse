@@ -730,6 +730,10 @@ class FileManagerOrchestrator extends DiffuseElement {
    */
   async #prepareAndUploadEphemeral(sourceUri) {
     const output = /** @type {OutputElement} */ (this.#output.value);
+    const input =
+      /** @type {import("~/components/configurator/input/element.js").CLASS} */ (
+        this.#input.value
+      );
     const upload =
       /** @type {import("~/components/configurator/upload/element.js").CLASS} */ (
         this.#upload.value
@@ -779,6 +783,19 @@ class FileManagerOrchestrator extends DiffuseElement {
         track: /** @type {Track} */ (ephemeralTracks[index]),
       })),
     );
+
+    // For backends that cannot stream/range, keep the uploaded bytes cached
+    // under the new remote URI. The ephemeral cache entry is detached after
+    // the upload, so copy it first to avoid re-downloading on first playback.
+    const uploader = upload.uploaders()[uriScheme(sourceUri)];
+    if (uploader?.CACHE_UPLOADS) {
+      await input.copyCachedBlobs(
+        uploads.map(({ uri, track }) => ({
+          fromUri: track.uri,
+          toUri: uri,
+        })),
+      );
+    }
 
     return { tracks, ephemeralTracks, uploads };
   }

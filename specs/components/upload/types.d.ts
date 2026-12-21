@@ -53,6 +53,13 @@ export type UploadElement =
      * themselves. When absent, the Connect index is a reasonable fallback.
      */
     CONNECT_PATH?: string;
+
+    /**
+     * Whether uploaded files should be copied into the local cache under
+     * their remote URI, so playback can use the local bytes immediately
+     * instead of re-downloading them.
+     */
+    CACHE_UPLOADS?: boolean;
   };
 
 export type UploadSchemeProvider = { SCHEME: string };

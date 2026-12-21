@@ -337,6 +337,19 @@ export async function removeFromCache({ data }) {
 }
 
 /**
+ * @type {ActionsWithTunnel<Actions>['copyCachedBlobs']}
+ */
+export async function copyCachedBlobs({ data }) {
+  await Promise.all(data.map(async ({ fromUri, toUri }) => {
+    const blob = await readCachedBlob(fromUri);
+    if (!blob) return;
+
+    await IDB.set(CACHE_KEY_PREFIX + toUri, blob);
+    revokeCachedBlobURL(toUri);
+  }));
+}
+
+/**
  * @type {ActionsWithTunnel<Actions>['cacheBlob']}
  */
 export async function cacheBlob({ data }) {
@@ -366,6 +379,7 @@ ostiary((context) => {
 
     cache,
     cacheBlob,
+    copyCachedBlobs,
     listCached,
     removeFromCache,
   });

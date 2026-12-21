@@ -281,6 +281,46 @@ describe("components/configurator/input", () => {
     expect(uri1).not.toBe(uri2);
   });
 
+  it("copyCachedBlobs copies a cached blob to another URI", async () => {
+    const result = await testWeb(async () => {
+      const IDB = await import("idb-keyval");
+      const { CACHE_KEY_PREFIX } = await import(
+        "~/components/input/ephemeral-cache/constants.js"
+      );
+      const mod = await import(
+        "~/components/configurator/input/element.js"
+      );
+      const configurator = new mod.CLASS();
+      document.body.append(configurator);
+
+      const uri = await configurator.cacheBlob(
+        new Blob(["uploaded audio"], { type: "audio/mpeg" }),
+      );
+      const remote =
+        "at:space/did:plc:test/sh.diffuse.output.library/self/did:plc:test/sh.diffuse.output.audioFile/bafkreitest";
+
+      await configurator.copyCachedBlobs([{ fromUri: uri, toUri: remote }]);
+
+      const stored = await IDB.get(CACHE_KEY_PREFIX + remote);
+      const resolved = await configurator.resolve({ uri: remote });
+      const fetched = resolved && "url" in resolved
+        ? await fetch(resolved.url).then((response) => response.text())
+        : null;
+
+      await configurator.removeFromCache([uri, remote]);
+
+      return {
+        stored: stored instanceof Blob,
+        type: stored?.type ?? null,
+        fetched,
+      };
+    });
+
+    expect(result.stored).toBe(true);
+    expect(result.type).toBe("audio/mpeg");
+    expect(result.fetched).toBe("uploaded audio");
+  });
+
   it("removeFromCache deletes a previously cached blob", async () => {
     const result = await testWeb(async () => {
       const IDB = await import("idb-keyval");

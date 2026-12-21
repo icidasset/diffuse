@@ -168,6 +168,9 @@ class ATProtoUpload extends DiffuseElement {
   /** Where an Atmosphere account is connected. */
   CONNECT_PATH = "facets/setup-sync/index.tile";
 
+  /** PDS blobs need a full local copy to seek. */
+  CACHE_UPLOADS = true;
+
   constructor() {
     super();
 
