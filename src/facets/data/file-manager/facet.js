@@ -6,7 +6,7 @@ import { SCHEME as SCHEME_FIRKIN } from "~/common/firkin/files.js";
 import {
   parseSourceURI as parseAtprotoSourceURI,
   SCHEME as SCHEME_ATPROTO,
-} from "~/common/atproto/files.js";
+} from "~/components/output/raw/atproto-spaces/files.js";
 import { isAudioFile } from "~/components/input/common.js";
 import {
   buildURI,

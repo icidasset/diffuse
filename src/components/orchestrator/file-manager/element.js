@@ -2,7 +2,7 @@ import * as TID from "@atcute/tid";
 import * as IDB from "idb-keyval";
 
 import * as Output from "~/common/output.js";
-import { SCHEME as SCHEME_ATPROTO } from "~/common/atproto/files.js";
+import { SCHEME as SCHEME_ATPROTO } from "~/components/output/raw/atproto-spaces/files.js";
 import { defineElement, DiffuseElement, query } from "~/common/element.js";
 import { signal } from "~/common/signal.js";
 import {

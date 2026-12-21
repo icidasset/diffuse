@@ -15,7 +15,7 @@ import {
   SPACE_TYPE,
   TRACK_BUNDLE,
 } from "./constants.js";
-import { AUDIO_MIME_TYPES } from "~/common/atproto/files.js";
+import { AUDIO_MIME_TYPES } from "./files.js";
 import {
   CompositeDidDocumentResolver,
   LocalActorResolver,

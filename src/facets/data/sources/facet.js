@@ -4,7 +4,7 @@ import * as Output from "~/common/output.js";
 import foundation from "~/common/foundation.js";
 import { effect, signal } from "~/common/signal.js";
 import { SCHEME as SCHEME_FIRKIN } from "~/common/firkin/files.js";
-import { SCHEME as SCHEME_ATPROTO } from "~/common/atproto/files.js";
+import { SCHEME as SCHEME_ATPROTO } from "~/components/output/raw/atproto-spaces/files.js";
 
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
 import { SCHEME as SCHEME_EPHEMERAL_CACHE } from "~/components/input/ephemeral-cache/constants.js";

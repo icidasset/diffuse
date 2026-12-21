@@ -8,12 +8,12 @@ import {
   mimeType,
   parseFileURI,
   parseSourceURI,
-} from "~/common/atproto/files.js";
+} from "~/components/output/raw/atproto-spaces/files.js";
 
 const DID = "did:plc:abc123";
 const SPACE = `at:space/${DID}/sh.diffuse.output.library/self`;
 
-describe("common/atproto/files", () => {
+describe("components/output/raw/atproto-spaces/files", () => {
   it("round-trips official SpaceRef source URIs", () => {
     expect(buildSpaceURI(DID)).toBe(SPACE);
     expect(parseSourceURI(SPACE)).toEqual({

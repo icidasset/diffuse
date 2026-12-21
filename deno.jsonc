@@ -111,7 +111,6 @@
     // .js
     "./common/atproto.js": "./src/common/atproto.js",
     "./common/auth-proxy.js": "./src/common/auth-proxy.js",
-    "./common/atproto/files.js": "./src/common/atproto/files.js",
     "./common/bundles.js": "./src/common/bundles.js",
     "./oauth/atproto.js": "./src/oauth/atproto.js",
     "./common/firkin/account.js": "./src/common/firkin/account.js",
@@ -253,6 +252,7 @@
     "./components/output/raw/atproto-spaces/crypto.js": "./src/components/output/raw/atproto-spaces/crypto.js",
     "./components/output/raw/atproto-spaces/element.js": "./src/components/output/raw/atproto-spaces/element.js",
     "./components/output/raw/atproto-spaces/epochs.js": "./src/components/output/raw/atproto-spaces/epochs.js",
+    "./components/output/raw/atproto-spaces/files.js": "./src/components/output/raw/atproto-spaces/files.js",
     "./components/output/raw/atproto-spaces/hidden.js": "./src/components/output/raw/atproto-spaces/hidden.js",
     "./components/output/raw/atproto-spaces/oauth.js": "./src/components/output/raw/atproto-spaces/oauth.js",
     "./components/output/raw/atproto-spaces/reader.js": "./src/components/output/raw/atproto-spaces/reader.js",

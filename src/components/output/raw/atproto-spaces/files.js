@@ -5,7 +5,7 @@ import {
   SPACE_KEY,
   SPACE_TYPE,
   TARGET_PREFIX,
-} from "~/components/output/raw/atproto-spaces/constants.js";
+} from "./constants.js";
 
 /**
  * @import {ATProtoSpacesOutputElement} from "@specs/components/output/raw/atproto-spaces/types.d.ts"

@@ -3,7 +3,7 @@ import { decode, encode } from "@atcute/cbor";
 import { base64url } from "iso-base/rfc4648";
 
 import { buildAuthProxyURL } from "~/common/auth-proxy.js";
-import { mimeType } from "~/common/atproto/files.js";
+import { mimeType } from "./files.js";
 import { computed, signal } from "~/common/signal.js";
 import { BroadcastedOutputElement, outputManager } from "../../common.js";
 import { defineElement } from "~/common/element.js";

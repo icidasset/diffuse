@@ -11,7 +11,7 @@ import {
   parseFileURI,
   parseSourceURI,
   SCHEME,
-} from "~/common/atproto/files.js";
+} from "~/components/output/raw/atproto-spaces/files.js";
 import { getStoredDid } from "~/components/output/raw/atproto-spaces/oauth.js";
 
 /**

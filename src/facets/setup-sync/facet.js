@@ -10,7 +10,7 @@ import {
   parseURI as parseDropboxURI,
 } from "~/components/input/dropbox/common.js";
 import { SCHEME as SCHEME_DROPBOX } from "~/components/input/dropbox/constants.js";
-import { SCHEME as SCHEME_ATPROTO } from "~/common/atproto/files.js";
+import { SCHEME as SCHEME_ATPROTO } from "~/components/output/raw/atproto-spaces/files.js";
 import {
   UPLOAD_DIRECTORY,
 } from "~/components/orchestrator/file-manager/common.js";

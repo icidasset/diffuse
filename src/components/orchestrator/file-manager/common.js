@@ -1,7 +1,7 @@
 import {
   parseFileURI as parseAtprotoFileURI,
   parseSourceURI as parseAtprotoSourceURI,
-} from "~/common/atproto/files.js";
+} from "~/components/output/raw/atproto-spaces/files.js";
 import { parseBlobURI } from "~/common/firkin/files.js";
 import { safeDecodeURIComponent } from "~/common/utils.js";
 

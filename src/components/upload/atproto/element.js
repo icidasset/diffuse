@@ -9,7 +9,7 @@ import {
   parseFileURI,
   parseSourceURI,
   SCHEME,
-} from "~/common/atproto/files.js";
+} from "~/components/output/raw/atproto-spaces/files.js";
 
 /**
  * @import {UploadActions, UploadElement} from "@specs/components/upload/types.d.ts"
