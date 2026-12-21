@@ -62,7 +62,7 @@
     "title": "Blur Pocket",
     "category": "Themes",
     "author": "A theme by [@tokono.ma](https://bsky.app/profile/tokono.ma)",
-    "featured": false,
+    "featured": true,
     "desc": "A mobile-optimised and minimalised version of the Blur theme. Does not include the background images and has a slightly different color palette."
   },
   {
@@ -103,7 +103,7 @@
     "url": "facets/connect/dropbox/index.tile",
     "title": "Connect / Dropbox",
     "category": "Data",
-    "featured": true,
+    "featured": false,
     "desc": "Add Dropbox as an audio source or use it as user-data storage."
   },
   {
@@ -332,7 +332,7 @@
     "url": "facets/misc/scrobble/last.fm/index.tile",
     "title": "Scrobble / Last.fm",
     "category": "Scrobble",
-    "featured": true,
+    "featured": false,
     "desc": "Connect to Last.fm to setup the Last.fm scrobbler."
   },
   {
@@ -352,6 +352,7 @@
     "url": "facets/misc/scrobble/teal.fm/index.tile",
     "title": "Scrobble / Teal.fm",
     "category": "Scrobble",
+    "featured": true,
     "desc": "Connect to Teal.fm to setup the Teal.fm scrobbler."
   },
   {
