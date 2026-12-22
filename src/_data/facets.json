@@ -203,8 +203,8 @@
     "desc": "The default setup for uploading audio files to cloud storage. Adds support for: Dropbox, Firkin, S3-compatible storage, and WebDAV."
   },
   {
-    "url": "facets/easy-setup/index.tile",
-    "title": "Easy setup",
+    "url": "facets/easy-sync-setup/index.tile",
+    "title": "Easy sync setup",
     "category": "Data",
     "featured": false,
     "desc": "Pick a single service to sync all your data, playlists and audio."

@@ -29,7 +29,7 @@ function activeSpace(out) {
   const did = out.did();
   if (!did) {
     throw new Error(
-      "Atmosphere is not connected. Sign in on the Easy setup or Atmosphere page first.",
+      "Atmosphere is not connected. Sign in first.",
     );
   }
 
@@ -162,7 +162,7 @@ class ATProtoUpload extends DiffuseElement {
   SCHEME = SCHEME;
 
   /** Where an Atmosphere account is connected. */
-  CONNECT_PATH = "facets/easy-setup/index.tile";
+  CONNECT_PATH = "facets/easy-sync-setup/index.tile";
 
   /** PDS blobs need a full local copy to seek. */
   CACHE_UPLOADS = true;

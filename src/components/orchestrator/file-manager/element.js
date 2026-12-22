@@ -39,7 +39,7 @@ import {
 /**
  * Orchestrates File Manager operations over tracks and storage: caching local
  * files, uploading them to a sync destination, listing remote files, removing
- * tracks, and tracking sync state. Facets (File Manager, Easy setup) call this
+ * tracks, and tracking sync state. Facets (File Manager, Easy sync setup) call this
  * instead of manipulating the tracks collection themselves.
  */
 class FileManagerOrchestrator extends DiffuseElement {
@@ -569,7 +569,7 @@ class FileManagerOrchestrator extends DiffuseElement {
 
   /**
    * Ensures a source exists for the scheme, uploads any pending local files to
-   * it, and lists its remote files. Used by Easy setup and by the File Manager
+   * it, and lists its remote files. Used by Easy sync setup and by the File Manager
    * OAuth callback.
    *
    * @param {{
