@@ -200,6 +200,10 @@ dialog {
   min-width: min(87.5dvw, var(--container-sm));
 }
 
+#add-from-uri-dialog::backdrop {
+  background: oklch(0 0 0 / 0.35);
+}
+
 /**
  * Upgrade dialog
  */
