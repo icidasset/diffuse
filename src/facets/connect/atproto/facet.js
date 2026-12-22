@@ -1092,7 +1092,7 @@ effect(() => {
         </div>
         <h1>Atmosphere</h1>
         <p>
-          Connect your AT Protocol account for Atmosphere features: use it as
+          Connect your AT Protocol account. Use it as
           userdata storage, or publish your playlists and facets.
         </p>
       </div>
@@ -1105,8 +1105,7 @@ effect(() => {
               Use as userdata storage
             </button>
             <p class="caption">
-              Keep your library in a private Atmosphere library and sync it
-              across devices.
+              Keep your library in a private Atmosphere space, share and sync it with people and your other devices.
             </p>
             <p
               class="atproto-option__status ${spaceDid
