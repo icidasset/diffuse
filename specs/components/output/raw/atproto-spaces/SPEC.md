@@ -513,19 +513,30 @@ Implementation notes:
   userdata page can link to its connect facet. The transformer renders its own
   IndexedDB output; the option is the wrapper, not the raw element. It is an
   option, not the default; Local remains the default and offline store.
-- `src/facets/connect/atproto/facet.js` adds a **Userdata storage** section
-  above **Publishing**: separate Spaces OAuth connect/disconnect,
-  select the output, enable/unlock encryption, add a passkey, and
-  display the one-time recovery code with an explicit saved acknowledgement. It
-  takes no handle input: the section is only actionable
-  once the publish account is connected, and it connects the same account with
-  the Spaces grant (the grant stays independent even though the account is
-  shared). The output is selected only **after** the grant succeeds: the button
-  records an intent, starts the OAuth flow, and the next load selects the
-  output once it is `ready`. A denied callback is surfaced as a notice and
-  clears both the intent and a stale selection, so nothing ever reads from an
-  unauthenticated space.
-- The same section has **Members**: for the owner, add/remove members and create
+- `src/facets/connect/atproto/facet.js` shows two options on the page, each
+  with a short description and current status: **Use as userdata storage**
+  (brand button, same style as other connect facets) and **Publish playlists &
+  facets**. Each button opens the configuration modal directly on that feature.
+  If the corresponding account is not connected, the feature page shows a
+  compact inline connect form (handle input; an optional invite code when
+  setting up storage joins a shared library), and the primary action starts
+  OAuth and returns to the same configuration page. Once connected, the storage
+  flow has Library, Members and Security pages with contextual footer actions
+  (for example `Unlock library`, `Share library`, `Manage members`, and
+  `Done`) instead of generic next/previous buttons, and the publish flow has a
+  single publishing page. The open flow and page are persisted across OAuth
+  redirects and reloads. The common handle input is not on the page. The storage
+  flow authorizes the Spaces grant directly and selects the output when opened
+  from the landing option; the publish flow authorizes the publish account (the
+  grants stay independent even though the account is shared). The storage pages
+  connect/disconnect Spaces OAuth, enable/unlock encryption, add a passkey,
+  manage members, and display the one-time recovery code with an explicit saved
+  acknowledgement. The output is
+  selected only **after** the grant succeeds: the flow records an intent, starts
+  the OAuth flow, and the next load selects the output once it is `ready`. A
+  denied callback is surfaced as a notice and clears both the intent and a stale
+  selection, so nothing ever reads from an unauthenticated space.
+- The storage **Members** page has member management: for the owner, add/remove members and create
   an invite code; for a joined member, leave the shared library. There is no
   separate "share" toggle: the library becomes a memberspace on the first
   **Add member** or **Create invite code**, because flipping the policy switches
