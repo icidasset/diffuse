@@ -12,12 +12,6 @@ import { nothing } from "~/common/element.js";
 import { deleteFacet, toggleFacetEnabled, toggleFacetFavourite } from "./crud.js";
 import { output } from "./output.js";
 import { openAddFromURIModal } from "./from-uri.js";
-import {
-  animateCompositionBirds,
-  facetComposition,
-  hideCompositionLens,
-  updateCompositionLens,
-} from "./dashboard-composition.js";
 
 // Signals
 const FILTER_STORAGE_KEY = "diffuse/dashboard/filter";
@@ -44,29 +38,6 @@ effect(() => {
     String(unfavouriteCollapsed.get()),
   );
 });
-
-const VIEW_STORAGE_KEY = "diffuse/dashboard/view";
-const VIEW_OPTIONS = [
-  { value: "grid", label: "Grid", icon: "ph-bold ph-grid-four" },
-  {
-    value: "composition",
-    label: "Terrain",
-    icon: "ph-bold ph-tent",
-  },
-];
-const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
-const activeView = signal(
-  storedView === "composition" ? "composition" : "grid",
-);
-
-effect(() => {
-  localStorage.setItem(VIEW_STORAGE_KEY, activeView.get());
-});
-
-/** @param {string} view */
-function setView(view) {
-  activeView.set(view);
-}
 
 /** @param {string} filter */
 function setFilter(filter) {
@@ -104,16 +75,6 @@ const emptyFacetsList = () =>
 let stopMonitor;
 
 /** @type {(() => void) | null} */
-let stopCompositionBirds = null;
-
-function stopCompositionAnimation() {
-  if (stopCompositionBirds) {
-    stopCompositionBirds();
-    stopCompositionBirds = null;
-  }
-}
-
-/** @type {(() => void) | null} */
 let stopFilterWrapObserver = null;
 
 function stopFilterWrapTracking() {
@@ -125,7 +86,6 @@ function stopFilterWrapTracking() {
 
 /** */
 export async function renderList() {
-  stopCompositionAnimation();
   stopFilterWrapTracking();
   if (stopMonitor) stopMonitor();
   activeFilter.set((() => {
@@ -161,7 +121,6 @@ export async function renderList() {
  * @param {HTMLElement} listEl
  */
 function _renderList(output, listEl) {
-  stopCompositionAnimation();
   stopFilterWrapTracking();
   const facetsCol = output.facets.collection();
 
@@ -178,8 +137,6 @@ function _renderList(output, listEl) {
   }
 
   const filter = activeFilter.get();
-  const view = activeView.get();
-  const composition = view === "composition";
 
   /** @param {Facet} a @param {Facet} b */
   const sortByName = (a, b) =>
@@ -259,24 +216,6 @@ function _renderList(output, listEl) {
           <span class="button__supplementary-text">Add from URI</span>
         </span>
       </button>
-
-      <div class="grid-filter--views" role="group" aria-label="View">
-        ${VIEW_OPTIONS.map((option) => html`
-          <button
-            class="button--border button--tiny ${view === option.value
-              ? ""
-              : "button--transparent"}"
-            title="${option.label} view"
-            aria-pressed="${view === option.value ? "true" : "false"}"
-            @click="${() => setView(option.value)}"
-          >
-            <span class="with-repositioned-icon">
-              <i class="${option.icon}"></i>
-              <span>${option.label}</span>
-            </span>
-          </button>
-        `)}
-      </div>
 
       ${outputLabel === null ? nothing : html`
         <div class="grid-filter--output-info">
@@ -433,244 +372,33 @@ function _renderList(output, listEl) {
       <ul class="grid" style="margin: 0">${renderItems(items)}</ul>
     `;
 
-  /** @param {Facet[]} items */
-  const renderComposition = (items) => {
-    const { svg, aspect } = facetComposition(items);
-    if (!svg) return nothing;
-
-    const interfacesCount = items.filter((c) => c.kind !== "prelude").length;
-    const featuresCount = items.length - interfacesCount;
-    const disabledCount = items.filter((c) => c.enabled === false).length;
-    const favouritesCount = items.filter((c) => c.favourite === true).length;
-    const facetMap = new Map(items.map((c) => [c.id, c]));
-    /** @type {string | null} */
-    let hoveredId = null;
-
-    /** @param {Facet} c */
-    const compositionTip = (c) => {
-      const color = FacetCategory.color(c);
-      const enabled = c.enabled ?? true;
-      const kind = c.kind === "prelude" ? "Feature" : "Interface";
-      const action = c.kind === "prelude"
-        ? enabled ? "disable" : "enable"
-        : enabled
-        ? "dim"
-        : "light";
-      const hint = c.kind === "prelude"
-        ? `Click to ${action}`
-        : `Click to open · Shift-click to ${action}`;
-      return html`
-        <div class="composition-view__tip-head">
-          <span class="composition-view__tip-kind" style="color: ${color}">
-            ${kind}
-          </span>
-          <span class="composition-view__tip-hint">${hint}</span>
-        </div>
-        <div class="composition-view__tip-title" style="color: ${color}">
-          ${c.name}
-        </div>
-        ${c.description?.trim().length
-          ? html`
-            <div class="composition-view__tip-description">
-              ${renderDescription(c)}
-            </div>
-          `
-          : nothing}
-        <div class="composition-view__tip-meta">
-          ${renderMeta(c)}
-        </div>
-      `;
-    };
-
-    /** @param {Element | null} canvas */
-    const clearCompositionHover = (canvas) => {
-      if (!canvas) return;
-      for (const poly of canvas.querySelectorAll("polygon.is-active")) {
-        poly.classList.remove("is-active");
-      }
-      canvas.classList.remove("is-highlighting");
-      hoveredId = null;
-      /** @type {HTMLElement | null} */
-      const tip = canvas.querySelector(".composition-view__tip");
-      if (tip) {
-        tip.hidden = true;
-        render(nothing, tip);
-      }
-    };
-
-    /** @param {PointerEvent} event */
-    const onCompositionMove = (event) => {
-      const canvas = /** @type {HTMLElement} */ (event.currentTarget);
-      updateCompositionLens(canvas, event.clientX, event.clientY);
-      const target = event.target instanceof Element
-        ? event.target.closest("polygon[data-facet]")
-        : null;
-      const id = target?.getAttribute("data-facet") ?? null;
-
-      if (id === hoveredId) return;
-
-      clearCompositionHover(canvas);
-      if (!id) return;
-      const facet = facetMap.get(id);
-      if (!facet) return;
-
-      hoveredId = id;
-      for (const poly of canvas.querySelectorAll("polygon[data-facet]")) {
-        if (poly.getAttribute("data-facet") === id) {
-          poly.classList.add("is-active");
-        }
-      }
-      canvas.classList.add("is-highlighting");
-
-      /** @type {HTMLElement | null} */
-      const tip = canvas.querySelector(".composition-view__tip");
-      if (tip) {
-        render(compositionTip(facet), tip);
-        tip.hidden = false;
-      }
-    };
-
-    /** @param {Event} event */
-    const onCompositionLeave = (event) => {
-      const canvas = /** @type {HTMLElement} */ (event.currentTarget);
-      clearCompositionHover(canvas);
-      hideCompositionLens(canvas);
-    };
-
-    /** @param {MouseEvent} event */
-    const onCompositionClick = (event) => {
-      const target = event.target instanceof Element
-        ? event.target.closest("polygon[data-facet]")
-        : null;
-      const id = target?.getAttribute("data-facet");
-      const facet = id ? facetMap.get(id) : undefined;
-      if (!facet) return;
-      const canvas = /** @type {HTMLElement} */ (event.currentTarget);
-      clearCompositionHover(canvas);
-      hideCompositionLens(canvas);
-
-      if (event.shiftKey || facet.kind === "prelude") {
-        toggleFacetEnabled({ id: facet.id })();
-        return;
-      }
-
-      const url = new URL(`l/?id=${facet.id}`, document.baseURI).href;
-      if (event.metaKey || event.ctrlKey) {
-        globalThis.open(url, "_blank", "noopener");
-      } else {
-        location.href = url;
-      }
-    };
-
-    return html`
-      <div class="composition-view">
-        <div
-          class="composition-view__canvas"
-          role="group"
-          aria-label="Interactive voxel terrain of ${items.length} facets"
-          @pointermove="${onCompositionMove}"
-          @pointerleave="${onCompositionLeave}"
-          @click="${onCompositionClick}"
-        >
-          <div
-            class="composition-view__stage"
-            style="aspect-ratio: ${aspect}; max-width: ${(aspect * 76)
-              .toFixed(1)}vh"
-          >
-            ${unsafeHTML(svg)}
-            <div class="composition-view__tip" hidden></div>
-          </div>
-        </div>
-        <div class="composition-view__legend">
-          ${interfacesCount
-            ? html`
-              <span class="composition-view__legend-item">
-                <span
-                  class="composition-view__swatch composition-view__swatch--interface"
-                ></span>
-                Interfaces
-                <span class="composition-view__count">${interfacesCount}</span>
-              </span>
-            `
-            : nothing}
-          ${featuresCount
-            ? html`
-              <span class="composition-view__legend-item">
-                <span
-                  class="composition-view__swatch composition-view__swatch--feature"
-                ></span>
-                Features
-                <span class="composition-view__count">${featuresCount}</span>
-              </span>
-            `
-            : nothing}
-          <span class="composition-view__legend-item">
-            <span
-              class="composition-view__swatch composition-view__swatch--neutral"
-            ></span>
-            Terrain
-          </span>
-          ${favouritesCount
-            ? html`
-              <span class="composition-view__legend-item">
-                <span
-                  class="composition-view__swatch composition-view__swatch--favourite"
-                ></span>
-                Favourites
-                <span class="composition-view__count">${favouritesCount}</span>
-              </span>
-            `
-            : nothing}
-          ${disabledCount
-            ? html`
-              <span class="composition-view__legend-item">
-                <span
-                  class="composition-view__swatch composition-view__swatch--ghost"
-                ></span>
-                Inactive
-                <span class="composition-view__count">${disabledCount}</span>
-              </span>
-            `
-            : nothing}
-        </div>
-      </div>
-    `;
-  };
-
   const h = col.length || filter !== "all"
     ? html`
-      ${filterBar} ${composition
-        ? renderComposition(col)
-        : html`
-          ${favouriteCol.length ? renderGroup(favouriteCol) : nothing} ${favouriteCol
-            .length && unfavouriteCol.length
-            ? html`
-              <div class="grid-section-divider">
-                <button
-                  title="${collapsed ? "Show all" : "Only show favourites"}"
-                  @click="${() => unfavouriteCollapsed.set(!collapsed)}"
-                >
-                  <i class="ph-fill ${collapsed
-                    ? "ph-caret-circle-down"
-                    : "ph-caret-circle-up"}"></i>
-                </button>
-                <hr class="hr--dashes" />
-              </div>
-            `
-            : nothing} ${unfavouriteCol.length && !collapsed
-            ? renderGroup(unfavouriteCol)
-            : nothing}
-        `}
+      ${filterBar} ${favouriteCol.length
+        ? renderGroup(favouriteCol)
+        : nothing} ${favouriteCol.length && unfavouriteCol.length
+        ? html`
+          <div class="grid-section-divider">
+            <button
+              title="${collapsed ? "Show all" : "Only show favourites"}"
+              @click="${() => unfavouriteCollapsed.set(!collapsed)}"
+            >
+              <i class="ph-fill ${collapsed
+                ? "ph-caret-circle-down"
+                : "ph-caret-circle-up"}"></i>
+            </button>
+            <hr class="hr--dashes" />
+          </div>
+        `
+        : nothing} ${unfavouriteCol.length && !collapsed
+        ? renderGroup(unfavouriteCol)
+        : nothing}
     `
     : html`
       ${filterBar} ${emptyFacetsList()}
     `;
 
   render(h, listEl);
-
-  if (composition && col.length) {
-    stopCompositionBirds = animateCompositionBirds(listEl, col);
-  }
 
   // Hide the output label when it wraps to a line of its own.
   {

@@ -1,0 +1,30 @@
+<style>
+  @import "./styles/base.css";
+  @import "./styles/diffuse/facet.css";
+  @import "./vendor/@phosphor-icons/web/bold/style.css";
+  @import "./vendor/@phosphor-icons/web/fill/style.css";
+  @import "/facet.css";
+</style>
+
+<main class="terrain">
+  <div class="terrain__intro">
+    <a href="./dashboard/" class="diffuse-logo-container">
+      <svg viewBox="0 0 902 134" width="160">
+        <title>Diffuse</title>
+        <use
+          xlink:href="images/diffuse-current.svg#diffuse"
+          href="images/diffuse-current.svg#diffuse"
+        ></use>
+      </svg>
+    </a>
+    <h1>Terrain</h1>
+    <p>
+      An interactive voxel landscape of your facets. Hover a tower to inspect a
+      facet, click to open it, and shift-click (or click a feature) to toggle it.
+    </p>
+  </div>
+
+  <div id="terrain-root" class="terrain__view"></div>
+</main>
+
+<script type="module" src="/facet.js"></script>

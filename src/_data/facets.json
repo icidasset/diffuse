@@ -384,6 +384,12 @@
     "desc": "Arrange multiple facets side-by-side in a resizable split-panel layout."
   },
   {
+    "url": "facets/misc/terrain/index.tile",
+    "title": "Terrain",
+    "category": "Miscellaneous",
+    "desc": "An interactive voxel landscape of your facets. Click a tower to open a facet, shift-click to toggle it, and hover for details."
+  },
+  {
     "url": "facets/data/v3-import/index.tile",
     "title": "V3.x Import",
     "category": "Data",
