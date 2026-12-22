@@ -410,9 +410,10 @@ const { setLocalItems, setRemoteItems, setError } = setup({
         <span id="upload-label">Upload tracks</span>
       </button>
       <div id="upload-menu" class="dropdown" popover></div>
-      <button id="stop-sync-btn" class="button--danger" hidden>
-        <i class="ph-fill ph-cloud-slash"></i>
-        <span id="stop-sync-label">Stop syncing</span>
+      <button id="stop-sync-btn" class="button--success" title="Stop syncing"
+        hidden>
+        <i class="ph-fill ph-cloud-check"></i>
+        <span id="stop-sync-label">Sync enabled</span>
       </button>
       <button id="process-btn">
         <i id="process-icon" class="ph-fill ph-arrows-clockwise"></i>
@@ -1143,9 +1144,9 @@ effect(() => {
 // UPLOAD BUTTON / STOP SYNCING
 ////////////////////////////////////////////
 
-// When not syncing: show the "Connect" button with a dropdown of available
-// upload methods. When syncing: show a "Stop syncing" button that disconnects
-// the upload method and stops auto-uploading.
+// When not syncing: show the "Set up syncing" button with a dropdown of
+// available upload methods. When syncing: show a success-styled "Sync enabled"
+// button that stops auto-uploading when clicked.
 effect(() => {
   if (!uploadBtn || !uploadIcon || !uploadLabel || !uploadMenu) return;
   if (!stopSyncBtn || !stopSyncLabel) return;
@@ -1168,7 +1169,7 @@ effect(() => {
     uploadBtn.hidden = true;
     uploadMenu.hidePopover?.();
     stopSyncBtn.hidden = false;
-    stopSyncLabel.textContent = "Stop syncing";
+    stopSyncLabel.textContent = "Sync enabled";
     return;
   }
 

@@ -198,6 +198,12 @@ button,
     color: var(--bg-color);
   }
 
+  &.button--success {
+    background: var(--accent);
+    border-color: transparent;
+    color: var(--bg-color);
+  }
+
   &.button--plain {
     background: transparent;
     border-color: transparent;
