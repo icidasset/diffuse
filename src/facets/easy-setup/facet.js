@@ -32,9 +32,9 @@ import { takeCallbackError } from "~/components/output/raw/atproto-spaces/oauth.
  * @typedef {{ did: string, handle: string, displayName?: string, avatar?: string }} HandleSuggestion
  */
 
-foundation.setup({ title: "Setup sync" });
+foundation.setup({ title: "Easy setup" });
 
-const PENDING_KEY = "diffuse/facets/setup-sync/pending";
+const PENDING_KEY = "diffuse/facets/easy-setup/pending";
 
 /** @typedef {{ service: "atmosphere" | "dropbox", stage?: "output" | "upload" }} PendingSetup */
 
@@ -1257,7 +1257,7 @@ effect(() => {
             </svg>
           </a>
         </div>
-        <h1>Setup sync</h1>
+        <h1>Easy setup</h1>
         <p>
           Pick a single service to sync all your data. It's always kept locally too and you can switch later.
         </p>

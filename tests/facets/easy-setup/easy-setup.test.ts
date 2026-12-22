@@ -5,8 +5,8 @@ import { expect } from "@std/expect";
 
 import { launch } from "@astral/astral";
 
-const SETUP_SYNC_URL =
-  "http://localhost:3000/l/?path=facets%2Fsetup-sync%2Findex.tile";
+const EASY_SETUP_URL =
+  "http://localhost:3000/l/?path=facets%2Feasy-setup%2Findex.tile";
 const SYNC_DATA_URL = "http://localhost:3000/sync-data/";
 
 const NAVIGATE = { waitUntil: "load" };
@@ -74,24 +74,24 @@ async function readPage(page, evaluate) {
   throw lastError;
 }
 
-describe("facets/setup-sync", () => {
+describe("facets/easy-setup", () => {
   it("renders the Atmosphere and Dropbox options", async () => {
     await using browser = await launch();
-    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+    const page = await browser.newPage(EASY_SETUP_URL, NAVIGATE);
 
     const result = await readPage(page, easySetupPageState);
 
     expect(result.rendered).toBe(true);
     expect(result.hasLoaded).toBe(true);
     expect(result.loaderPresent).toBe(false);
-    expect(result.text).toContain("Setup sync");
+    expect(result.text).toContain("Easy setup");
     expect(result.text).toContain("Atmosphere");
     expect(result.text).toContain("Dropbox");
   });
 
   it("opens the Atmosphere handle dialog when Atmosphere is picked", async () => {
     await using browser = await launch();
-    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+    const page = await browser.newPage(EASY_SETUP_URL, NAVIGATE);
 
     const result = await readPage(page, async () => {
       const deadline = Date.now() + 15_000;
@@ -137,7 +137,7 @@ describe("facets/setup-sync", () => {
 
   it("suggests handles while typing in the Atmosphere dialog", async () => {
     await using browser = await launch();
-    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+    const page = await browser.newPage(EASY_SETUP_URL, NAVIGATE);
 
     const result = await readPage(page, async () => {
       const deadline = Date.now() + 15_000;
@@ -203,7 +203,7 @@ describe("facets/setup-sync", () => {
 
   it("marks the active output as selected", async () => {
     await using browser = await launch();
-    const page = await browser.newPage(SETUP_SYNC_URL, NAVIGATE);
+    const page = await browser.newPage(EASY_SETUP_URL, NAVIGATE);
 
     const result = await readPage(page, async () => {
       const deadline = Date.now() + 15_000;

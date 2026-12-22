@@ -5,7 +5,7 @@
 ## 4.0.0-alpha.9
 
 - **Breaking:** The AT Protocol publish OAuth client was renamed to `atproto-publish`, existing publish sessions must reauthorize.
-- Added the ability to set up userdata storage and audio file upload syncing in one go using a new setup-sync facet.
+- Added the ability to set up userdata storage and audio file upload syncing in one go using a new easy-setup facet.
 - Added a new decision screen where you can pick how to do userdata syncing.
 - Many atmosphere spaces improvements & fixes. 
 - File Manager now extracts audio metadata before upload, reducing processing time.
