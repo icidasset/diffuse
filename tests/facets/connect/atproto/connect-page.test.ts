@@ -86,8 +86,10 @@ async function openStorageModal() {
       .some((candidate) =>
         (candidate.textContent ?? "").includes("Use as userdata storage")
       ),
-    connectFormLinked: dialog?.querySelector(".dialog-footer button")
-      ?.getAttribute("form") === "atproto-connect-form",
+    hasInlineConnectButton: [
+      ...(dialog?.querySelectorAll(".atproto-connect-form button") ?? []),
+    ]
+      .some((candidate) => (candidate.textContent ?? "").includes("Connect")),
     footerButtons,
   };
 
@@ -126,6 +128,10 @@ async function openPublishModal() {
       dialog?.querySelector("#atmosphere-handle-input"),
     ),
     hasInviteInput: Boolean(dialog?.querySelector("#atproto-space-invite")),
+    hasInlineConnectButton: [
+      ...(dialog?.querySelectorAll(".atproto-connect-form button") ?? []),
+    ]
+      .some((candidate) => (candidate.textContent ?? "").includes("Connect")),
     footerButtons,
   };
 }
@@ -184,8 +190,8 @@ describe("connect/atproto", () => {
     expect(result.hasHandleInput).toBe(true);
     expect(result.hasInviteInput).toBe(true);
     expect(result.hasSelectStorageButton).toBe(false);
-    expect(result.connectFormLinked).toBe(true);
-    expect(result.footerButtons).toEqual(["Connect"]);
+    expect(result.hasInlineConnectButton).toBe(true);
+    expect(result.footerButtons).toEqual(["Done"]);
     expect(result.closedAfterClose).toBe(true);
   });
 
@@ -200,6 +206,7 @@ describe("connect/atproto", () => {
     expect(result.title).toBe("Publish playlists & facets");
     expect(result.hasHandleInput).toBe(true);
     expect(result.hasInviteInput).toBe(false);
-    expect(result.footerButtons).toEqual(["Connect"]);
+    expect(result.hasInlineConnectButton).toBe(true);
+    expect(result.footerButtons).toEqual(["Done"]);
   });
 });

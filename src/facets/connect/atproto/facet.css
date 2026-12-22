@@ -83,6 +83,28 @@
   margin: 0;
 }
 
+.atproto-invite-form {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.atproto-invite-form label {
+  width: 100%;
+}
+
+.atproto-logout {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.atproto-logout__label {
+  font-size: var(--fs-sm);
+}
+
 .recovery-callout {
   background: oklch(from var(--accent-twist-2) l c h / 0.12);
   border: 1px solid oklch(from var(--accent-twist-2) l c h / 0.3);

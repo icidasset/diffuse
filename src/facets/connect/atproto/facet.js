@@ -239,14 +239,11 @@ function goBack() {
   const flow = $flow.value;
   if (!flow || !isFlowConnected(flow)) return;
 
-  // While locked, the security page is reached directly from the library page
-  // via "Unlock library", so back returns there instead of the previous page.
+  // The security page is reached directly from the library page, so back
+  // returns there instead of following the page order through members.
   if (flow === "storage" && $page.value === "encryption") {
-    const state = spaces.encryption().state;
-    if (state === "locked" || state === "migrating") {
-      goToPage("library");
-      return;
-    }
+    goToPage("library");
+    return;
   }
 
   const pages = pagesFor(flow);
@@ -653,6 +650,8 @@ effect(() => {
   const spaceMembers = spaces.members();
   const spaceShared = spaces.shared();
   const joinedSharedLibrary = spaces.joinedSharedLibrary();
+  const sharedTarget = joinedSharedLibrary ??
+    (spaceShared ? spaces.space() : null);
   const hiddenItems = spaces.hiddenItems();
   const joinRecovery = spaces.joinRecovery();
   const inviteCode = $inviteCode.value;
@@ -673,14 +672,12 @@ effect(() => {
   const showNext = hasPagination && pageIndex >= 0 &&
     pageIndex < availablePages.length - 1;
 
-  const backLabel = showBack
-    ? page === "encryption" && !storageLocked
-      ? "Back to members"
-      : "Back to library"
-    : null;
+  const backLabel = showBack ? "Back to library" : null;
 
   let forwardLabel = "Done";
   let forwardAction = closeDialog;
+  /** @type {{ label: string, icon: string, action: () => void } | null} */
+  let extraAction = null;
 
   if (showNext) {
     forwardAction = goForward;
@@ -694,26 +691,23 @@ effect(() => {
           forwardLabel = spaceShared || sharing === "members"
             ? "Manage members"
             : "Share library";
+          extraAction = {
+            label: "Security",
+            icon: "ph-lock",
+            action: () => goToPage("encryption"),
+          };
         }
       } else if (page === "members") {
-        forwardLabel = "Security & recovery";
+        forwardLabel = "Done";
+        forwardAction = closeDialog;
       }
     } else {
       forwardLabel = "Continue";
     }
   }
 
-  const showDisconnect = flow === "publish"
-    ? Boolean(did)
-    : flow === "storage" && Boolean(spaceDid) && page === "library";
-  const disconnectAction = flow === "publish" ? disconnect : disconnectSpace;
-  const disconnectDisabled = flow === "publish" ? working : spaceWorking;
-  const needsConnect = Boolean(flow) && !connected;
-
   const forwardIcon = forwardLabel === "Unlock library"
     ? "ph-lock-open"
-    : forwardLabel === "Security & recovery"
-    ? "ph-key"
     : forwardLabel === "Share library" || forwardLabel === "Manage members"
     ? "ph-users-three"
     : forwardLabel === "Done"
@@ -732,11 +726,7 @@ effect(() => {
         Connect your Atmosphere account to store your library in a private
         Atmosphere library.
       </p>
-      <form
-        id="atproto-connect-form"
-        class="atproto-connect-form"
-        @submit="${connect}"
-      >
+      <form class="atproto-connect-form" @submit="${connect}">
         <div id="atmosphere-handle-field"></div>
         <label>
           Invite code (optional)
@@ -750,50 +740,93 @@ effect(() => {
           Leave the invite code empty to set up your own library, or enter one to
           join a shared library.
         </p>
+        <p class="button-row">
+          <button class="button--brand" ?disabled="${working}">
+            <i
+              class="${working
+                ? "ph-bold ph-spinner animate-spin"
+                : "ph-bold ph-at"}"
+            ></i>
+            ${working ? "Connecting …" : "Connect"}
+          </button>
+        </p>
       </form>
     `
     : html`
       <p class="caption">
         Connect your Atmosphere account to publish your playlists and facets.
       </p>
-      <form
-        id="atproto-connect-form"
-        class="atproto-connect-form"
-        @submit="${connect}"
-      >
+      <form class="atproto-connect-form" @submit="${connect}">
         <div id="atmosphere-handle-field"></div>
+        <p class="button-row">
+          <button class="button--brand" ?disabled="${working}">
+            <i
+              class="${working
+                ? "ph-bold ph-spinner animate-spin"
+                : "ph-bold ph-at"}"
+            ></i>
+            ${working ? "Connecting …" : "Connect"}
+          </button>
+        </p>
       </form>
     `;
 
   const libraryPage = html`
     <h2 class="atproto-dialog__page-title">Library</h2>
-    ${joinedSharedLibrary
-      ? html`
-        <div class="button-row">
-          <button
-            class="button--small ${spaceShared ? "" : "button--brand"}"
-            type="button"
-            ?disabled="${spaceWorking}"
-            @click="${() => selectAtmosphereLibrary(null)}"
-          >
-            My own library
-          </button>
-          <button
-            class="button--small ${spaceShared ? "button--brand" : ""}"
-            type="button"
-            ?disabled="${spaceWorking}"
-            @click="${() => selectAtmosphereLibrary(joinedSharedLibrary)}"
-          >
-            Shared library
-          </button>
-        </div>
-      `
-      : nothing}
+    <div class="button-row">
+      <button
+        class="button--small ${spaceShared ? "" : "button--brand"}"
+        type="button"
+        ?disabled="${spaceWorking}"
+        @click="${() => selectAtmosphereLibrary(null)}"
+      >
+        My own library
+      </button>
+      <button
+        class="button--small ${spaceShared ? "button--brand" : ""}"
+        type="button"
+        ?disabled="${spaceWorking || !sharedTarget}"
+        @click="${() => selectAtmosphereLibrary(sharedTarget)}"
+      >
+        Shared library
+      </button>
+    </div>
     ${storageLocked
       ? html`<p class="caption">
         The library is locked. Unlock it to use it for storage.
       </p>`
       : nothing}
+
+    <form class="atproto-invite-form" @submit="${joinFromLibrary}">
+      <label>
+        Invite code
+        <input
+          id="atproto-library-invite"
+          placeholder="Paste an invite code"
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
+      </label>
+      <button class="button--small" ?disabled="${spaceWorking}">
+        <i class="ph-bold ph-users-three"></i>
+        Join shared library
+      </button>
+    </form>
+
+    <div class="atproto-logout">
+      <span class="atproto-logout__label">Logout</span>
+      <div class="button-row">
+        <button
+          class="button--danger"
+          ?disabled="${spaceWorking}"
+          @click="${disconnectSpace}"
+        >
+          <i class="ph-bold ph-plugs-connected"></i>
+          Disconnect
+        </button>
+      </div>
+    </div>
   `;
 
   const membersPage = html`
@@ -1027,6 +1060,19 @@ effect(() => {
           ${syncing ? "Publishing …" : "Publish once"}
         </button>
       </div>
+      <div class="atproto-logout">
+        <span class="atproto-logout__label">Logout</span>
+        <div class="button-row">
+          <button
+            class="button--danger"
+            ?disabled="${working}"
+            @click="${disconnect}"
+          >
+            <i class="ph-bold ph-plugs-connected"></i>
+            Disconnect
+          </button>
+        </div>
+      </div>
     `}
   `;
 
@@ -1144,46 +1190,27 @@ effect(() => {
                   ${backLabel}
                 </button>
               `
-              : showDisconnect
-              ? html`
-                <button
-                  type="button"
-                  ?disabled="${disconnectDisabled}"
-                  @click="${disconnectAction}"
-                >
-                  <i class="ph-bold ph-plugs-connected"></i>
-                  Disconnect
-                </button>
-              `
               : nothing}
           </div>
           <div class="atproto-dialog__footer-right">
-            ${needsConnect
+            <button
+              type="button"
+              class="${forwardLabel === "Unlock library"
+                ? "button--brand"
+                : ""}"
+              @click="${forwardAction}"
+            >
+              <i class="ph-bold ${forwardIcon}"></i>
+              ${forwardLabel}
+            </button>
+            ${extraAction
               ? html`
-                <button
-                  type="submit"
-                  form="atproto-connect-form"
-                  class="button--brand"
-                  ?disabled="${working}"
-                >
-                  <i
-                    class="${working
-                      ? "ph-bold ph-spinner animate-spin"
-                      : "ph-bold ph-at"}"
-                  ></i>
-                  ${working ? "Connecting …" : "Connect"}
+                <button type="button" @click="${extraAction.action}">
+                  <i class="ph-bold ${extraAction.icon}"></i>
+                  ${extraAction.label}
                 </button>
               `
-              : html`
-                <button
-                  type="button"
-                  class="button--brand"
-                  @click="${forwardAction}"
-                >
-                  <i class="ph-bold ${forwardIcon}"></i>
-                  ${forwardLabel}
-                </button>
-              `}
+              : nothing}
           </div>
         </div>
       </dialog>
@@ -1737,6 +1764,33 @@ async function copyInvite() {
   } catch {
     $spaceError.value = "Could not copy the code; select it manually.";
   }
+}
+
+/** @param {SubmitEvent} e */
+async function joinFromLibrary(e) {
+  e.preventDefault();
+
+  const input = /** @type {HTMLInputElement | null} */ (
+    /** @type {HTMLFormElement} */ (e.currentTarget).querySelector("input")
+  );
+  const code = input?.value?.trim();
+  if (!code) return;
+
+  const identifier = spaces.handle() ?? spaces.did();
+  if (!identifier) return;
+
+  localStorage.setItem(USE_SPACE_KEY, "true");
+  $joinRecoveryHidden.value = false;
+  writeDialogState();
+
+  await withSpaceAction(async () => {
+    try {
+      await spaces.join(identifier, code);
+    } catch (err) {
+      localStorage.removeItem(USE_SPACE_KEY);
+      throw err;
+    }
+  });
 }
 
 /** @param {string | null} target */
