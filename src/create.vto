@@ -111,6 +111,27 @@ title: Create | Diffuse
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
+
+  /* Check icon shown in place of the save button label */
+  .save-button {
+    position: relative;
+  }
+
+  .save-button.is-saved .save-button__label {
+    opacity: 0;
+  }
+
+  .save-button__check {
+    left: 50%;
+    opacity: 0;
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  .save-button.is-saved .save-button__check {
+    opacity: 1;
+  }
 </style>
 
 
@@ -143,8 +164,14 @@ title: Create | Diffuse
       </p>
       <p>
         <span class="button-row">
-          <button class="button--bg-accent" name="save">Save</button>
-          <button class="button--bg-accent" name="save+open">Save &amp; Open</button>
+          <button class="button--bg-accent save-button" name="save">
+            <span class="save-button__label">Save</span>
+            <i class="ph-bold ph-check save-button__check" aria-hidden="true"></i>
+          </button>
+          <button class="button--bg-accent save-button" name="save+open">
+            <span class="save-button__label">Save &amp; Open</span>
+            <i class="ph-bold ph-check save-button__check" aria-hidden="true"></i>
+          </button>
           <button type="button" id="import-button">Import</button>
           <input type="file" accept=".html,.tile" id="import-input" hidden />
         </span>
@@ -159,41 +186,12 @@ title: Create | Diffuse
     <h2 id="generate">Generate</h2>
 
     <p>
-      <strong>You can generate interfaces or features easily using AI.</strong> Diffuse provides a skill to use with LLMs. Claude usage example:
+      <strong>You can generate interfaces or features easily using AI</strong>, or modify existing ones. Diffuse provides WebMCP tools and a skill to use with LLMs.
     </p>
 
-    <ul>
-      <li>
-        <p>
-          <a href="skills/diffuse-facet.zip" class="button" download>Download skill</a>
-        </p>
-      </li>
-      <li>
-        <p>
-          Open up <a href="https://claude.ai/customize/skills" target="_blank">skills screen</a> <small>(Customise tab in sidebar)</small>
-        </p>
-      </li>
-      <li>
-        <p>
-          <span class="with-icon">
-            <i class="ph-bold ph-plus"></i>
-            <span>Create skill</span>
-            <i class="ph-bold ph-arrow-right"></i>
-            <span>Upload skill</span>
-          </span>
-        </p>
-      </li>
-      <li>
-        <p>
-          Select downloaded zip file
-        </p>
-      </li>
-      <li>
-        <p>
-          Try in chat and follow directions
-        </p>
-      </li>
-    </ul>
+    <p>
+      <a href="skills/diffuse-facet.zip" class="button" download>Download skill</a>
+    </p>
 
     <p>
       <small style="display: block;">

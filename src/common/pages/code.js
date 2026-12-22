@@ -677,6 +677,31 @@ export function renderEditor() {
 // FORM
 ////////////////////////////////////////////
 
+const SAVE_FEEDBACK_MS = 2_000;
+
+/** @type {WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>} */
+const saveFeedbackTimers = new WeakMap();
+
+/**
+ * Briefly replace a save button's label with its check icon.
+ * @param {HTMLButtonElement | null} button
+ */
+function showSaveFeedback(button) {
+  if (!button) return;
+
+  const existingTimer = saveFeedbackTimers.get(button);
+  if (existingTimer !== undefined) clearTimeout(existingTimer);
+
+  button.classList.add("is-saved");
+
+  const timer = setTimeout(() => {
+    button.classList.remove("is-saved");
+    saveFeedbackTimers.delete(button);
+  }, SAVE_FEEDBACK_MS);
+
+  saveFeedbackTimers.set(button, timer);
+}
+
 /**
  * @param {EditorView} editor
  */
@@ -734,12 +759,18 @@ async (event) => {
 
   $editingFacet.value = facet;
 
-  switch (/** @type {any} */ (event).submitter.name) {
+  const submitter = /** @type {HTMLButtonElement | null} */ (
+    /** @type {SubmitEvent} */ (event).submitter
+  );
+
+  switch (submitter?.name) {
     case "save":
       await saveFacet(facet);
+      showSaveFeedback(submitter);
       break;
     case "save+open":
       await saveFacet(facet);
+      showSaveFeedback(submitter);
       globalThis.open(`./l/?id=${facet.id}`, "blank");
       break;
   }
