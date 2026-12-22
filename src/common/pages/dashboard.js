@@ -5,6 +5,7 @@ import { marked } from "marked";
 import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 
 import * as FacetCategory from "~/common/facets/category.js";
+import { facetLoadURL } from "~/common/facets/utils.js";
 import { batch, effect, signal } from "~/common/signal.js";
 
 import { nothing } from "~/common/element.js";
@@ -237,7 +238,7 @@ function _renderList(output, listEl) {
       `
       : html`
         <a
-          href="l/?id=${c.id}"
+          href="${facetLoadURL(c)}"
           style="display: inline-block; padding: var(--space-3xs) 0"
         >
           ${c.name}

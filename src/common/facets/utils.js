@@ -126,6 +126,34 @@ export async function facetFromURI(
   return facet;
 }
 
+/**
+ * Loader URL for a facet. Facets without custom code (no inline `resources`) can
+ * be loaded straight from their original URI; custom facets must load from
+ * their stored record id.
+ *
+ * @param {Pick<Facet, "id" | "uri" | "resources">} facet
+ * @returns {string}
+ *
+ * @example Loads tracked facets by URI and custom facets by id
+ * ```js
+ * import { facetLoadURL } from "~/common/facets/utils.js";
+ *
+ * const tracked = facetLoadURL({ id: "abc", uri: "diffuse://facets/data/sources/index.tile" });
+ * if (tracked !== "l/?uri=diffuse%3A%2F%2Ffacets%2Fdata%2Fsources%2Findex.tile") throw new Error("tracked facets should load by uri");
+ *
+ * const custom = facetLoadURL({ id: "abc", uri: "diffuse://facets/data/sources/index.tile", resources: { "/": {} } });
+ * if (custom !== "l/?id=abc") throw new Error("custom facets should load by id");
+ *
+ * const plain = facetLoadURL({ id: "xyz" });
+ * if (plain !== "l/?id=xyz") throw new Error("facets without a uri should load by id");
+ * ```
+ */
+export function facetLoadURL(facet) {
+  return facet.uri && !facet.resources
+    ? `l/?uri=${encodeURIComponent(facet.uri)}`
+    : `l/?id=${encodeURIComponent(facet.id)}`;
+}
+
 /** @param {string} uri */
 function uriToRkey(uri) {
   return xxh32r(new TextEncoder().encode(uri)).toString(16).padStart(8, "0");

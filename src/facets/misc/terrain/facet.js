@@ -3,6 +3,7 @@ import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 import { marked } from "marked";
 
 import * as FacetCategory from "~/common/facets/category.js";
+import { facetLoadURL } from "~/common/facets/utils.js";
 import * as Output from "~/common/output.js";
 import foundation from "~/common/foundation.js";
 import { effect } from "~/common/signal.js";
@@ -207,7 +208,7 @@ const renderComposition = (items) => {
       return;
     }
 
-    const url = new URL(`l/?id=${facet.id}`, document.baseURI).href;
+    const url = new URL(facetLoadURL(facet), document.baseURI).href;
     if (event.metaKey || event.ctrlKey) {
       globalThis.open(url, "_blank", "noopener");
     } else {
