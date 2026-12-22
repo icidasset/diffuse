@@ -79,6 +79,75 @@ describe("components/supplement/atproto-publish", () => {
     expect(result).toBe(false);
   });
 
+  it("restores an expired session without spending the refresh token", async () => {
+    const result = await testWeb(async () => {
+      const pair = await crypto.subtle.generateKey(
+        { name: "ECDSA", namedCurve: "P-256" },
+        true,
+        ["sign", "verify"],
+      );
+      const dpopKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
+      dpopKey.alg = "ES256";
+
+      const did = "did:plc:example";
+      localStorage.setItem("diffuse/supplement/atproto-publish/did", did);
+      localStorage.setItem(
+        "diffuse/supplement/atproto-publish/atcute/oauth:sessions:" + did,
+        JSON.stringify({
+          value: {
+            dpopKey,
+            info: {
+              sub: did,
+              aud: "https://pds.example",
+              server: {
+                issuer: "https://auth.example",
+                token_endpoint: "https://auth.example/token",
+              },
+            },
+            token: {
+              scope: "atproto",
+              type: "DPoP",
+              access: "access-1",
+              refresh: "refresh-1",
+              expires_at: Date.now() - 1_000,
+            },
+          },
+          expiresAt: null,
+          revision: 1,
+        }),
+      );
+
+      const originalFetch = globalThis.fetch;
+      let tokenRequests = 0;
+      globalThis.fetch = ((input) => {
+        const url = typeof input === "string"
+          ? input
+          : input instanceof URL
+          ? input.href
+          : input.url;
+
+        if (url.startsWith("https://auth.example/")) tokenRequests++;
+        return Promise.resolve(new Response("", { status: 503 }));
+      }) as typeof globalThis.fetch;
+
+      try {
+        const mod = await import(
+          "~/components/supplement/atproto-publish/element.js"
+        );
+        const el = new mod.CLASS();
+        document.body.append(el);
+        await el.whenRestored();
+
+        return { did: el.did(), tokenRequests };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    expect(result.did).toBe("did:plc:example");
+    expect(result.tokenRequests).toBe(0);
+  });
+
   it("clears the stored DID when the OAuth session is gone", async () => {
     const result = await testWeb(async () => {
       localStorage.setItem(

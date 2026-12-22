@@ -16,6 +16,7 @@ import {
   logout as oauthLogout,
   OAuthUserAgent,
   PUBLISH_SCOPE,
+  resolveHandle,
   restoreOrFinalize,
   TokenRefreshError,
   withAuthorizedAgent,
@@ -341,38 +342,15 @@ class ATProtoPublish extends BroadcastableDiffuseElement {
   }
 
   /**
-   * Resolve the current handle for display. An identity-only session may not be
-   * allowed to call repo endpoints, so fall back to the session endpoint.
+   * Resolve the current handle for display without using the OAuth session.
+   *
+   * Handle lookup is public, so it does not trigger a token refresh just to
+   * render the account name.
    *
    * @param {string} did
    */
   async #fetchHandle(did) {
-    const rpc = this.#rpc;
-    if (!rpc) return;
-
-    /** @type {string | null} */
-    let handle = null;
-
-    try {
-      const result = await ok(rpc.get("com.atproto.repo.describeRepo", {
-        params: {
-          repo: /** @type {import("@atcute/lexicons").ActorIdentifier} */ (did),
-        },
-      }));
-
-      handle = result?.handle ?? null;
-    } catch {
-      // Non-fatal; try the session endpoint below.
-    }
-
-    if (!handle) {
-      try {
-        const session = await ok(rpc.get("com.atproto.server.getSession", {}));
-        handle = session?.handle ?? null;
-      } catch {
-        // Non-fatal; the DID is shown instead.
-      }
-    }
+    const handle = await resolveHandle(did);
 
     if (this.#did.value === did) {
       this.#handle.value = handle;

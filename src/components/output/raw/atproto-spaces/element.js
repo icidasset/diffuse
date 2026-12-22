@@ -945,31 +945,18 @@ class ATProtoSpacesOutput extends BroadcastedOutputElement {
   }
 
   /**
+   * Resolve the current handle for display without using the OAuth session.
+   *
+   * Handle lookup is public, so it does not trigger a token refresh just to
+   * render the account name.
+   *
    * @param {string} did
    */
   async #fetchHandle(did) {
-    const rpc = this.#rpc;
-    if (!rpc) return;
+    const handle = await resolveHandle(did);
 
-    try {
-      const result = /** @type {any} */ (await ok(
-        /** @type {any} */ (rpc).get(
-          "com.atproto.repo.describeRepo",
-          {
-            params: {
-              repo: /** @type {import("@atcute/lexicons").ActorIdentifier} */ (
-                did
-              ),
-            },
-          },
-        ),
-      ));
-
-      if (this.#did.value === did) {
-        this.#handle.value = result?.handle ?? null;
-      }
-    } catch {
-      // Non-fatal; handle stays null.
+    if (this.#did.value === did) {
+      this.#handle.value = handle;
     }
   }
 

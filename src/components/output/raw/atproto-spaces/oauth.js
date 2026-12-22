@@ -466,7 +466,13 @@ export function restoreOrFinalize() {
 
     if (did) {
       try {
-        return { session: await getSession(asDid(did)), finalized: false };
+        // Restoring is only used to render connection state. Refresh tokens
+        // rotate on every use, so don't spend one (and risk losing the new
+        // token to a page navigation) until a request actually needs it.
+        return {
+          session: await getSession(asDid(did), { allowStale: true }),
+          finalized: false,
+        };
       } catch (err) {
         // A `TokenRefreshError` means the refresh token was rejected (revoked
         // or expired). Anything else is transient: keep the stored session so

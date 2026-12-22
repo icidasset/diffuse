@@ -228,6 +228,30 @@ export function hasScope(session, resource) {
   );
 }
 
+/**
+ * Resolve a DID to its verified handle without using the OAuth session.
+ *
+ * Uses the DID document (`alsoKnownAs`) plus handle verification, so it works
+ * for accounts on any PDS. Returns `null` when the account has no valid handle.
+ *
+ * @param {string} did
+ * @returns {Promise<string | null>}
+ */
+export async function resolveHandle(did) {
+  try {
+    const actor = await OAUTH_CONFIG.identityResolver.resolve(
+      /** @type {any} */ (did),
+    );
+    const handle = /** @type {unknown} */ (actor?.handle);
+
+    return typeof handle === "string" && handle !== "handle.invalid"
+      ? handle
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 // SESSION RESTORE / CALLBACK
 // ==========================
 
@@ -274,7 +298,10 @@ export function restoreOrFinalize() {
 
     if (did) {
       try {
-        return await getSession(asDid(did));
+        // Restoring is only used to render connection state. Refresh tokens
+        // rotate on every use, so don't spend one (and risk losing the new
+        // token to a page navigation) until a request actually needs it.
+        return await getSession(asDid(did), { allowStale: true });
       } catch (err) {
         // A `TokenRefreshError` means the refresh token was rejected (revoked
         // or expired). Anything else is transient: keep the stored session so
